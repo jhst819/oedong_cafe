@@ -35,7 +35,7 @@ function sampleData(){
  const arr=[['가람','본교무실','ame','cold',0],['나래','보건실','lat','hot',2],['다온','','van','cold',3]]
  arr.forEach(([name,place,menu,temp,num],i)=>{
   let a=t-720000+65000*i
-  let o=take_(d,day,{name:'예시'+name,guest:id(),date:d.c.date,cv:d.cv,id:id(),place,method:place?'delivery':'pickup',items:[{id:menu,temp,qty:1,cup:i===1?'own':'shared',note:i===0?'얼음을 조금만 넣어 주세요.':''}]},a,true)
+  let o=take_(d,day,{name:'예시'+name,guest:id(),date:d.c.date,cv:d.cv,id:id(),place,method:place?'delivery':'pickup',slot:'now',items:[{id:menu,temp,qty:1,cup:i===1?'own':'shared',note:i===0?'얼음을 조금만 넣어 주세요.':''}]},a,true)
   for(let j=0;j<num;j++)process_(o,'advance',a+=65000)
  })
  return d
@@ -78,6 +78,7 @@ async function call(action='sync',data={},opts={}){
    if(!read)toastEl.textContent=''
    if(next.same){if(s&&role==='order'&&gate()!==shownGate&&!panel.open)render();return true}
    if(next.token){token=next.token;putStore('sessionStorage',sessionKey(),token)}
+   if(s&&role==='order'&&next.cv!==s.cv)checkout.slot=''
    if(s&&role==='order'&&next.cv!==s.cv&&(cart.length||$('#request'))){
      dismiss();cart=[];checkout.id=id();toast('영업 설정이 바뀌어 메뉴를 다시 골라야 해요.')
    }
@@ -142,21 +143,21 @@ function kDate(date){let a=date.slice(0,10).split('-');return date.slice(0,10)==
 function service(){return ({both:'배달·픽업',delivery:'배달',pickup:'픽업'})[config().service]}
 function menu(){
  const c=config(),g=gate(),is=g==='open',live=c.mode==='live'
- const heading=is?'오늘은 어떤 커피를 <span>드실래요?</span>':gateText_(g)
+ const heading=is?esc(c.headline):gateText_(g)
  let sub=({paused:'잠시 쉬어 가고 있어요. 조금 뒤에 다시 확인해 주세요.',busy:'기다리는 주문이 많아요. 음료가 준비되면 주문이 다시 열려요.',sold:'다음에 만나요!',practice:'연습이 끝나면 다시 만나요.',early:kDate(c.start)+' '+c.start.slice(11)+'부터 주문할 수 있어요.',closed:'다음 영업 시간에 만나요.',ended:'접수한 주문은 내 주문에서 확인할 수 있어요.'})[g]
  const list=c.menu.filter(m=>filter==='all'||m[filter])
- return `<section class="hero"><div class="hero-copy"><div class="status ${is?'':'off'}">${is?(live?'실시간 주문 중':'예약 주문 중'):(g==='early'?'영업 준비 중':g==='practice'?'연습 모드':g==='busy'||g==='paused'?'잠시 대기':'접수 종료')}</div><h1>${heading}</h1><div class="hero-sub">${is?`<span>${icon('Clock3')}${kDate(c.end)} ${c.end.slice(11)} 마감</span><span>${icon('CalendarDays')}${kDate(c.date)} ${c.period}교시 ${service()}</span>`:esc(sub)}</div></div>${scene()}</section>
+ return `<section class="hero"><div class="hero-copy"><div class="status ${is?'':'off'}">${is?(live?'실시간 주문 중':'예약 주문 중'):(g==='early'?'영업 준비 중':g==='practice'?'연습 모드':g==='busy'||g==='paused'?'잠시 대기':'접수 종료')}</div><h1>${heading}</h1>${is&&c.message?`<p class="bannerText">${esc(c.message)}</p>`:''}<div class="hero-sub">${is?`<span>${icon('Clock3')}${kDate(c.end)} ${c.end.slice(11)} 마감</span><span>${icon('CalendarDays')}${kDate(c.date)} ${c.period}교시 ${service()}</span>`:esc(sub)}</div></div>${scene()}</section>
  <section><div class="between sectionTitle"><h2>커피 메뉴</h2><div class="seg" aria-label="온도별 메뉴">${['all','cold','hot'].map(k=>btn('filter:'+k,k==='all'?'전체':temp(k),k===filter?'on':'','aria-pressed="'+(k===filter)+'"')).join('')}</div></div>
  <div class="products">${list.map(m=>{
  const t=filter==='all'?(m.cold?'cold':'hot'):filter, sold=!available_(m,s.used)
- return btn('drink:'+m.id,pic(m,t)+`<div class="info"><div><b>${esc(m.name)}</b><small>${!c.free?cash(m.price):esc(m.en)||(m.cold&&m.hot?'차게 · 따뜻하게':m.hot?'따뜻하게':'차게')}</small></div><span class="plus">${icon(sold?'Minus':'Plus')}</span></div>`,'product'+(sold?' sold':''),`aria-label="${esc(m.name)} ${sold?'품절':'선택'}" ${sold?'disabled':''}`)
+ return btn('drink:'+m.id,pic(m,t)+`<div class="info"><div><b>${esc(m.name)}</b>${c.free?'':'<small>'+cash(m.price)+'</small>'}</div><span class="plus">${icon(sold?'Minus':'Plus')}</span></div>`,'product'+(sold?' sold':''),`aria-label="${esc(m.name)} ${sold?'품절':'선택'}" ${sold?'disabled':''}`)
  }).join('')}${list.length%2?`<div class="eco">${icon('Leaf')}<b>${c.cup?'개인컵을 쓰시나요?':'함께 쓰는 다회용컵'}</b><p>${c.cup?c.period+'교시 전에<br>개별학습반으로<br>가져다 주세요.':'외동 카페는<br>다회용컵을 사용해요.'}</p></div>`:''}</div>${!list.length?empty('선택한 온도의 메뉴가 없어요.') :''}
  <div class="footnote">${icon('Leaf')}외동 카페는 다회용컵을 사용해요.${c.cup?' 개인컵도 환영해요!':''}</div></section>
  ${cart.length?`<div class="narrow formbuttons">${btn('cart',icon('ShoppingBag')+'장바구니 보기 · '+qty_(cart)+'잔','primary full')}</div>`:''}
  ${DEMO?'<p class="center muted sm">체험판 · 이 기기에서만 저장돼요.</p>':''}`
 }
 function ownNotice(){return `<div class="callout green sp">${icon('Leaf')} 지구를 위한 작은 실천에 함께해 주셔서 감사합니다.<br>개인컵은 <b>${config().period}교시 전에 개별학습반으로 가져다 주세요.</b></div>`}
-function stepper(k,q,cap){return `<div class="stepper">${btn('minus:'+k,icon('Minus'),'icon',`aria-label="수량 줄이기" ${q<=1?'disabled':''}`)}<b>${q}</b>${btn('plus:'+k,icon('Plus'),'icon',`aria-label="수량 늘리기" ${q>=cap?'disabled':''}`)}</div>`}
+function stepper(k,q){return `<div class="stepper">${btn('minus:'+k,icon('Minus'),'icon',`aria-label="수량 줄이기" ${q<=1?'disabled':''}`)}<b>${q}</b>${btn('plus:'+k,icon('Plus'),'icon','aria-label="수량 늘리기"')}</div>`}
 function capFor(it,pos){let rest=cart.filter((_,i)=>i!==pos);let m=config().menu.find(v=>v.id===it.id);return Math.min(room_(config(),s.used)-qty_(rest),available_(m,s.used)-qty_(rest.filter(x=>x.id===m.id)))}
 function detail(keep=false){
  const m=config().menu.find(x=>x.id===draft.id);if(!m)return dismiss()
@@ -165,7 +166,7 @@ function detail(keep=false){
  showDialog(esc(m.name),`${pic(m,draft.temp,'detailsPic')}
  <div class="fieldgroup"><b class="fieldtitle">온도</b><div class="bar">${['cold','hot'].filter(t=>m[t]).map(t=>btn('temp:'+t,temp(t),'opt '+t+(draft.temp===t?' on':''),'aria-pressed="'+(draft.temp===t)+'"')).join('')}</div></div>
  <div class="fieldgroup"><b class="fieldtitle">컵 선택</b><div class="bar">${options.map(k=>btn('cup:'+k,(options.length<3?icon(k==='own'?'CupSoda':'Coffee'):'')+(k==='own'?'개인컵(텀블러)':cups[k]),'opt'+(k===draft.cup?' on':''),'aria-pressed="'+(k===draft.cup)+'"')).join('')}</div>${draft.cup==='own'?ownNotice():''}</div>
- <div class="between fieldgroup"><strong>수량 <small>최대 ${Math.max(0,cap)}잔</small></strong>${stepper('new',q,cap)}</div>
+ <div class="between fieldgroup"><strong>수량</strong>${stepper('new',q)}</div>
  <label class="field fieldgroup"><span>요청사항 <small>선택</small></span><textarea id="request" maxlength="120" rows="2" placeholder="예) 얼음은 빼고 주세요.">${esc(draft.note)}</textarea></label>`,
  btn('add',(config().free?'':cash(q*m.price)+' · ')+(draft.pos>=0?'변경하기':'장바구니에 담기'),'primary full big',q>cap?'disabled':' '),keep)
 }
@@ -173,14 +174,16 @@ function cartDialog(keep=false){
  if(!cart.length)return showDialog('장바구니',empty('장바구니가 비어 있어요.','마실 음료를 담아 보세요.',btn('home','메뉴 보기','primary'),0))
  const c=config(),items=cart.map((it,i)=>{
  const m=c.menu.find(x=>x.id===it.id);if(!m)return ''
- return `<div class="cartrow"><div class="row"><img class="cartthumb" alt="" src="${drinkPic(m,it.temp)}"><div class="grow"><h3>${esc(m.name)}</h3><div class="muted sm">${it.temp==='hot'?'따뜻하게':'차게'} · ${cups[it.cup]} ${c.free?'':'· '+cash(it.qty*m.price)}</div>${it.note?'<p class="note">'+esc(it.note)+'</p>':''}</div>${ib('remove:'+i,'X','삭제')}</div><div class="between sp">${btn('edit:'+i,'옵션 변경','link')}${stepper(i,it.qty,capFor(it,i))}</div></div>`
+ return `<div class="cartrow"><div class="row"><img class="cartthumb" alt="" src="${drinkPic(m,it.temp)}"><div class="grow"><h3>${esc(m.name)}</h3><div class="muted sm">${it.temp==='hot'?'따뜻하게':'차게'} · ${cups[it.cup]} ${c.free?'':'· '+cash(it.qty*m.price)}</div>${it.note?'<p class="note">'+esc(it.note)+'</p>':''}</div>${ib('remove:'+i,'X','삭제')}</div><div class="between sp">${btn('edit:'+i,'옵션 변경','link')}${stepper(i,it.qty)}</div></div>`
  }).join('')
  const dl=checkout.method==='delivery'
  showDialog('장바구니 · '+qty_(cart)+'잔',items+`<div class="fieldgroup"><b class="fieldtitle">수령 방법</b><div class="bar">${['delivery','pickup'].filter(k=>c.service==='both'||k===c.service).map(k=>btn('method:'+k,k==='delivery'?icon('Bike')+'배달해 주세요':icon('ShoppingBag')+'픽업할게요','opt'+(k===checkout.method?' on':''))).join('')}</div></div>
+ ${asks_(c,checkout.method)?`<div class="fieldgroup" id="timing"><strong class="fieldtitle">언제 받으실 수 있나요?</strong><div class="slotChoices" role="group" aria-label="수령 시점">
+ ${['now','later'].map(k=>btn('slot:'+k,icon(k==='now'?'Clock3':'Bell')+`<span>${c.period}교시 ${k==='now'?'중에':'끝날 무렵에'} 받을게요<small>${k==='now'?'수업이 없어 자리에 있어요.':'수업이 있어 늦게 배달해 주세요.'}</small></span>`+icon(checkout.slot===k?'CircleCheck':'Circle'),'opt '+(checkout.slot===k?'on':''),'aria-pressed="'+(checkout.slot===k)+'"')).join('')}</div></div>`:''}
  <label class="field fieldgroup"><span>이름</span><input id="who" maxlength="24" autocomplete="name" placeholder="주문하시는 분의 이름" value="${esc(checkout.name)}"></label>
  ${dl?`<label class="field fieldgroup"><span>배달받을 장소</span><input id="place" maxlength="40" autocomplete="off" placeholder="예) 본교무실" value="${esc(checkout.place)}"></label><div class="suggest sp" id="places">${suggestions()}</div><p class="muted sm sp">다음 주문의 추천 장소로 표시되니 교내 장소명만 입력해 주세요.</p>`:`<div class="callout sp">${c.period}교시에 개별학습반에서 음료를 받아 주세요.</div>`}
  ${cart.some(x=>x.cup==='own')?ownNotice():''}
- <p class="sm muted sp">한 번에 최대 ${c.each}잔까지 주문할 수 있어요.</p>`,
+`,
  `<div class="bar">${btn('home','더 담기','secondary')}${btn('submit',(c.free?qty_(cart)+'잔':cash(cart.reduce((a,i)=>a+i.qty*c.menu.find(x=>x.id===i.id).price,0)))+' 주문하기','primary big')}</div>`,keep)
 }
 function suggestions(){const query=keyPlace_(checkout.place);return config().places.map((v,i)=>({v,i})).filter(({v})=>keyPlace_(v).includes(query)).slice(0,6).map(({v,i})=>btn('place:'+i,esc(v))).join('')}
@@ -192,7 +195,7 @@ function mine(){
  return `<div class="narrow stack"><div class="between screen-head"><h1>내 주문</h1>${btn('refresh',icon('RefreshCw')+'새로고침','secondary btnsmall')}</div>
  ${s.orders.length?s.orders.slice().reverse().map(o=>{
  let seq=o.method==='delivery'?['new','making','ready','out','done']:['new','making','pickup','done'],idx=seq.indexOf(o.stage)
- return `<div class="card"><div class="between mb"><h2>${no(o)}번</h2>${pill(o)}</div><div class="mb">${esc(o.name)} 선생님 · ${o.place?esc(o.place)+' 배달':'개별학습반 픽업'} · ${o.period}교시</div>${itemList(o)}
+ return `<div class="card"><div class="between mb"><h2>${no(o)}번</h2>${pill(o)}</div><div class="mb">${esc(o.name)} 선생님 · ${o.place?esc(o.place)+' 배달':'개별학습반 픽업'} · ${o.period}교시${o.slot==='later'?' 끝날 무렵':o.slot==='now'?' 중':''}</div>${itemList(o)}
  ${idx>=0?`<div class="progress">${seq.map((k,i)=>`<span class="${i<idx?'ok':i===idx?'here':''}">${k==='new'?'접수':k==='done'?'완료':stages[k]}</span>`).join('')}</div>`:o.stage==='hold'?'<div class="callout sp">전달하지 못했어요. 개별학습반으로 연락해 주세요.</div>':''}</div>`
  }).join(''):empty('아직 주문이 없어요.','이 기기에서 접수한 이번 수업 주문을 확인할 수 있어요.',btn('home','메뉴 보기','primary'),0)}
  ${s.orders.length?btn('home','메뉴로 돌아가기','secondary'):''}</div>`

@@ -29,7 +29,7 @@ for(let role of roles){
 const run=(role,action='sync',data={})=>call({role,action,data,token:tokens[role]||'',guest:g})
 const save=changes=>{const s=run('admin');return run('admin','settings',{cv:s.cv,c:{...s.c,...changes}})}
 let m=run('order')
-const order=(a={})=>{let v=run('order');return {cv:v.cv,date:v.c.date,id:uid(),guest:g,name:'시험',place:'교 육 실',items:[{id:'lat',temp:'cold',cup:'own',qty:2,note:'얼음은 빼고 주세요.'}],method:'delivery',...a}}
+const order=(a={})=>{let v=run('order');return {cv:v.cv,date:v.c.date,id:uid(),guest:g,name:'시험',slot:'now',place:'교 육 실',items:[{id:'lat',temp:'cold',cup:'own',qty:2,note:'얼음은 빼고 주세요.'}],method:'delivery',...a}}
 assert.equal(m.c.daily,10);assert.equal(m.c.places.length,13)
 assert.throws(()=>run('order','order',order()),/마감/)
 assert.throws(()=>run('order','settings',{}),/교사용/)

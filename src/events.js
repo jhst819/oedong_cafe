@@ -13,17 +13,19 @@ async function sample(many){
  const pick=xs=>xs[Math.floor(Math.random()*xs.length)],c=config()
  const choice=many?'random':$('#sampleMenu').value,tempChoice=many?'random':$('#sampleTemp').value,method=many?'random':$('#sampleMethod').value
  const qty=many?1:$('#sampleQty').valueAsNumber
+ const loc=many?'random':$('#samplePlace').value,slot=many?'random':$('#sampleSlot')?.value||'random'
  for(let n=0;n<(many?3:1);n++){
    const opts=c.menu.filter(m=>(tempChoice==='random'||m[tempChoice])&&(choice==='random'||choice===m.id))
    if(!opts.length)return toast('이 메뉴에 가능한 온도를 골라 주세요.')
    const m=pick(opts),t=tempChoice==='random'?pick(['hot','cold'].filter(v=>m[v])):tempChoice
-   const p={id:id(),name:pick(['연습하늘','연습나무','연습바다','연습별']),date:c.date,cv:s.cv,guest:id(),method:method==='random'?(c.service==='both'?pick(['delivery','pickup']):c.service):method,place:pick(c.places)||'교무실',items:[{id:m.id,temp:t,cup:c.cup&&Math.random()<.3?'own':'shared',qty,note:t==='cold'?'얼음은 조금만 넣어 주세요.':''}]}
+   const p={id:id(),name:pick(['연습하늘','연습나무','연습바다','연습별']),date:c.date,cv:s.cv,guest:id(),method:method==='random'?(c.service==='both'?pick(['delivery','pickup']):c.service):method,place:loc==='random'?pick(c.places)||'교무실':c.places[+loc],slot:slot==='random'?pick(['now','later']):slot,items:[{id:m.id,temp:t,cup:c.cup&&Math.random()<.3?'own':'shared',qty,note:t==='cold'?'얼음은 조금만 넣어 주세요.':''}]}
    if(!await call('practice',p))return
  }
  toast('연습 주문을 추가했어요.')
 }
 async function submitOrder(){
  const g=gate();if(g!=='open')return toast(gateText_(g))
+ if(asks_(config(),checkout.method)&&!checkout.slot){$('#timing')?.scrollIntoView({block:'center'});return toast('음료를 받을 시간을 선택해 주세요.')}
  if(!checkout.name.trim()){$('#who').focus();return toast('이름을 입력해 주세요.')}
  if(checkout.method==='delivery'&&!checkout.place.trim()){$('#place').focus();return toast('배달 장소를 입력해 주세요.')}
  if(!cart.length)return
@@ -55,18 +57,19 @@ async function act(full){
    if(gate()!=='open')return toast(gateText_(gate()))
    const m=config().menu.find(m=>m.id===k)
    draft={id:k,pos:-1,temp:filter==='all'?m.cold?'cold':'hot':filter,cup:'shared',qty:1,note:''}
-   if(capFor(draft,-1)<1)return toast('더 담을 수 없어요. 장바구니의 수량을 확인해 주세요.')
+   if(capFor(draft,-1)<1)return toast(limitNotice_())
    return detail()
  }
  if(a==='edit'){draft={...cart[i],pos:i};return detail()}
  if(a==='cup'||a==='temp'){draft[a]=k;return detail(true)}
  if(a==='plus'||a==='minus'){
    let it=k==='new'?draft:cart[i],pos=k==='new'?draft.pos:i
-   it.qty=Math.max(1,Math.min(it.qty+(a==='plus'?1:-1),capFor(it,pos)))
+   if(a==='plus'&&it.qty>=capFor(it,pos))return toast(limitNotice_())
+   it.qty=Math.max(1,it.qty+(a==='plus'?1:-1))
    return k==='new'?detail(true):cartDialog(true)
  }
  if(a==='add'){
-  if(draft.qty>capFor(draft,draft.pos))return toast('수량을 다시 확인해 주세요.')
+  if(draft.qty>capFor(draft,draft.pos))return toast(limitNotice_())
   const {pos,...it}=draft
   if(pos>=0)cart[pos]=it;else cart.push(it)
   checkout.id=id()
@@ -75,9 +78,16 @@ async function act(full){
  }
  if(a==='cart'){if(config().service!=='both')checkout.method=config().service;return cartDialog()}
  if(a==='remove'){cart.splice(i,1);checkout.id=id();render();return cartDialog(true)}
- if(a==='method'){checkout.method=k;return cartDialog(true)}
+ if(a==='slot'){checkout.slot=k;return cartDialog(true)}
+ if(a==='method'){checkout.method=k;checkout.slot='';return cartDialog(true)}
  if(a==='place'){checkout.place=config().places[i];$('#place').value=checkout.place;$('#places').innerHTML='';return}
  if(a==='submit')return submitOrder()
+ if(a==='adjust'){startAdjust();return}
+ if(a==='raise'||a==='lower'){swapPosition(i,i+(a==='raise'?-1:1));return}
+ if(a==='restoreQueue'){
+   adjustment.items=tripPlan(s.orders,config()).waiting;adjustment.reset=true;redrawAdjust();return
+ }
+ if(a==='saveQueue')return saveQueue()
  if(a==='work'){studentTab=k;render();return}
  if(a==='fold'){unfold=!unfold;render();if(unfold)document.querySelector('.fold').scrollIntoView({block:'nearest'});return}
  if(a==='fullscreen'){if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();return}
@@ -89,9 +99,15 @@ async function act(full){
    if(await call(key,{date:config().date,id:k,rev:o.rev,practice:s.training},{quiet:true})){
      dismiss()
      let changed=s.orders.find(x=>x.id===k)
-     if(role==='student'&&o.stage==='making')studentTab=o.method==='delivery'?'delivery':'pick'
+     const group=changed.stage==='ready'?forTicket(changed):null
+     const preparing=group&&group.prepared<group.total
+     if(role==='student'&&o.stage==='making')studentTab=preparing?'make':o.method==='delivery'?'delivery':'pick'
      if(role==='student'&&changed.stage==='done'&&!listAt(studentTab).length)studentTab=listAt('delivery').length?'delivery':listAt('pick').length?'pick':'make'
      render()
+     if(preparing&&role==='student'){
+       $('.workQueue .ticket')?.scrollIntoView({block:'nearest'})
+       toast(group.place+' · '+group.prepared+'/'+group.total+'잔 준비했어요.');return
+     }
      if(changed.stage==='ready'||changed.stage==='pickup'){
        const target=[...document.querySelectorAll('.ticket')].find(el=>el.querySelector('[data-act^="step:'+k+':"]'))
        if(target)target.scrollIntoView({block:'nearest'})
@@ -107,7 +123,7 @@ async function act(full){
  }
  if(['newMenu','removeMenu','resetPhoto','newPlace','delPlace'].includes(a)){
   markDirty();collectSettings()
-  if(a==='newMenu')adminDraft.menu.push({name:'새 메뉴',en:'',id:'m'+id().slice(0,16),price:0,limit:0,cold:true,hot:true,sold:false,pics:{hot:'',cold:''}})
+  if(a==='newMenu')adminDraft.menu.push({name:'새 메뉴',id:'m'+id().slice(0,16),price:0,limit:0,cold:true,hot:true,sold:false,pics:{hot:'',cold:''}})
   if(a==='removeMenu'){if(adminDraft.menu.length===1)return toast('판매 메뉴를 한 가지 이상 남겨 주세요.');adminDraft.menu.splice(i,1)}
   if(a==='resetPhoto')adminDraft.menu[i].pics[l]=''
   if(a==='newPlace')adminDraft.places.push('')
@@ -119,6 +135,12 @@ async function act(full){
  }
  if(a==='training'){
    if(await call('training',{on:!s.training}))toast(s.training?'연습 모드를 켰어요.':'실제 주문으로 돌아왔어요.');return
+ }
+ if(a==='restoreBanner'){
+   markDirty();const bc=bannerDefaults_();$('#headline').value=bc.headline;$('#message').value=bc.message;return
+ }
+ if(a==='roomPractice'){
+   if(await call('roomPractice',{guest:id(),ids:Array.from({length:5},()=>id())}))toast('교무실 배달 연습 주문 5건을 넣었어요.');return
  }
  if(a==='sample'||a==='random')return sample(a==='random')
  if(a==='clear'||a==='resetDemo'){
@@ -156,7 +178,7 @@ document.addEventListener('input',e=>{
  if(t.id==='request'&&draft)draft.note=t.value
  if(t.id==='who')checkout.name=t.value
  if(t.id==='place'){checkout.place=t.value;$('#places').innerHTML=suggestions()}
- if(role==='admin'&&t.id!=='pin'&&!['sampleMenu','sampleMethod','sampleTemp','sampleQty','historyDate'].includes(t.id)){
+ if(role==='admin'&&t.id!=='pin'&&!['sampleMenu','sampleMethod','sampleTemp','sampleQty','samplePlace','sampleSlot','historyDate'].includes(t.id)){
    markDirty()
    if(t.id==='period')$('#ownPreview').innerHTML=ownNotice().replace(config().period+'교시',esc(t.value)+'교시')
  }

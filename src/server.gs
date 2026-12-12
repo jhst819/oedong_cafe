@@ -14,7 +14,7 @@ function setupCafe(){
   start.getRange(1,1,7,2).setValues([['외동 카페','교사용 · 이 파일은 비공개로 보관하세요.'],['학생 태블릿',codes.student],['교실 전자칠판',codes.board],['교사 관리',codes.admin],['교직원 주문','웹 앱의 /exec 주소만 교직원에게 공유하세요.'],['처음 열 때','교사 관리에서 날짜, 마감, 배달 교시를 확인한 뒤 주문을 여세요.'],['데이터','설정과 주문은 앱 안에서 수정하세요. 비밀번호 변경도 관리자 화면에서 할 수 있습니다.']])
   start.setColumnWidth(1,165).setColumnWidth(2,680)
   start.getRange('B2:B4').setFontSize(16).setFontWeight('bold')
-  tabs[1].appendRow(['수업일','번호','주문자','수령','장소','메뉴 · 온도 · 컵 · 수량 · 요청','상태','주문 시각','제조 시작','제조 완료','배달 출발','전달 완료','금액(원)','처리 키'])
+  tabs[1].appendRow(['수업일','번호','주문자','수령','장소','메뉴 · 온도 · 컵 · 수량 · 요청','상태','주문 시각','제조 시작','제조 완료','배달 출발','전달 완료','금액(원)','처리 키','수령 시점'])
   tabs[2].appendRow(['수업일','접수 시작 설정','마감 설정','제공 교시','주문 건','주문 잔','제조 잔','배달 완료 건','픽업 완료 건','미완료 건','다회용컵','개인컵','일회용컵','평균 제조(초)','평균 배달(초)','참여자','활동 메모','메뉴별 제조 / 주문'])
   tabs[1].setColumnWidth(6,430).hideColumns(14)
   tabs[2].setColumnWidth(17,340).setColumnWidth(18,440)
@@ -55,12 +55,14 @@ function upsert_(sheet,column,key,row){
 }
 function logDay_(book,d,r){
  const p=r.data||{},date=r.action==='notes'?p.date:d.c.date,day=d.days[date]
- if(!day||r.action==='practice'||r.action==='clear'||r.action==='training'||(d.training&&p.id))return
+ if(!day||['practice','roomPractice','clear','training','reorder'].includes(r.action)||(d.training&&p.id))return
  const o=p.id&&day.orders.find(x=>x.id===p.id)
  if(o){
    let t=o.times,h=n=>n?iso_(n).replace('T',' '):''
    const detail=o.items.map(x=>[x.name,x.temp==='hot'?'따뜻하게':'차게',({own:'개인컵',shared:'다회용컵',single:'일회용컵'})[x.cup],x.qty+'잔',x.note].filter(Boolean).join(' / ')).join('\n')
-   upsert_(book.getSheetByName('외동_주문'),14,o.id,[date,o.no,o.name,o.method==='pickup'?'픽업':'배달',o.place,detail,({new:'접수',making:'제조 중',ready:'배달 준비',pickup:'픽업 대기',out:'배달 중',hold:'미전달',done:'전달 완료',cancel:'취소'})[o.stage],h(t.new),h(t.making),h(t.ready||t.pickup),h(t.out),h(t.done),o.items.reduce((a,b)=>a+b.price*b.qty,0),o.id])
+   const orderSheet=book.getSheetByName('외동_주문')
+   if(orderSheet.getLastColumn()<15)orderSheet.getRange(1,15,1,1).setValues([['수령 시점']])
+   upsert_(orderSheet,14,o.id,[date,o.no,o.name,o.method==='pickup'?'픽업':'배달',o.place,detail,({new:'접수',making:'제조 중',ready:'배달 준비',pickup:'픽업 대기',out:'배달 중',hold:'미전달',done:'전달 완료',cancel:'취소'})[o.stage],h(t.new),h(t.making),h(t.ready||t.pickup),h(t.out),h(t.done),o.items.reduce((a,b)=>a+b.price*b.qty,0),o.id,o.slot?o.period+'교시 '+(o.slot==='now'?'중':'끝날 무렵'):''])
  }
  let m=summarize_(day)
  upsert_(book.getSheetByName('외동_활동'),1,date,[date,day.from||'',day.to||'',day.period||'',m.count,m.n,m.made,m.del,m.pick,m.left,m.shared,m.own,m.single,m.makeSecs==null?'':m.makeSecs,m.deliverSecs==null?'':m.deliverSecs,m.people,m.memo,Object.keys(m.breakdown).map(k=>k+' '+m.breakdown[k].made+'/'+m.breakdown[k].total).join('\n')])

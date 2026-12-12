@@ -5,10 +5,15 @@ function txt_(s,n,needed){s=String(s==null?'':s).replace(/[\u0000-\u001f\u007f]+
  ok_(!needed||s,'빈칸을 채워 주세요.');ok_(s.length<=n,n+'자 이내로 작성해 주세요.');return s}
 function int_(v,lo,hi){ok_(Number.isInteger(v)&&v>=lo&&v<=hi,lo+'~'+hi+' 사이의 정수를 입력해 주세요.');return v}
 function iso_(t){return new Date(t+32400000).toISOString().slice(0,16)}
+function bannerDefaults_(){
+ return {headline:'한 잔의 쉬는 시간',message:'우리 학생들이 직접 음료를 만들고 배달합니다.\n맛있게 드시고, 학생들에게도 “잘 마셨어!” 한마디 부탁드려요. 🤎',askTime:true,trip:3}
+}
+function asks_(c,method){return c.mode==='reserve'&&c.askTime!==false&&method==='delivery'}
+function limitNotice_(){return '주문 가능한 수량을 초과했습니다.'}
 function first_(now,demo){
  const date=iso_(now).slice(0,10)
- return {ver:1,cv:1,c:{date:date,start:date+'T00:00',end:date+'T23:59',period:3,service:'both',mode:'reserve',gate:demo?'open':'closed',each:3,daily:10,queue:5,free:true,cup:true,disposable:false,
- menu:['아메리카노','카페라떼','바닐라 라떼'].map((name,i)=>({id:['ame','lat','van'][i],name:name,en:['Americano','Caffè Latte','Vanilla Latte'][i],hot:true,cold:true,price:0,limit:0,sold:false,pics:{hot:'',cold:''}})),
+ return {ver:1,cv:1,c:{...bannerDefaults_(),date:date,start:date+'T00:00',end:date+'T23:59',period:3,service:'both',mode:'reserve',gate:demo?'open':'closed',each:3,daily:10,queue:5,free:true,cup:true,disposable:false,
+ menu:['아메리카노','카페라떼','바닐라 라떼'].map((name,i)=>({id:['ame','lat','van'][i],name:name,hot:true,cold:true,price:0,limit:0,sold:false,pics:{hot:'',cold:''}})),
  places:'보건실,상담실,개별학습반,행정실,교장실,진로실,본교무실,1학년실,2학년실,3학년실,교육복지실,급식실,배움터 지킴이실'.split(',')},
  days:{},freq:{},training:false,practice:day_()}
 }
@@ -26,13 +31,17 @@ function checkConfig_(p){
   ok_(m.hot||m.cold,'메뉴마다 온도를 한 가지 이상 선택해 주세요.')
   let pics={}
   for (const t of ['cold','hot']){let s=m.pics[t]||'';ok_(typeof s==='string'&&s.length<=160000&&(!s||/^data:image\/(?:webp|png|jpeg);base64,[a-z0-9+/]+=*$/i.test(s)),'사진을 다시 선택해 주세요.');size+=s.length;pics[t]=s}
-  return {id:m.id,name:txt_(m.name,30,true),en:txt_(m.en,50),cold:!!m.cold,hot:!!m.hot,sold:!!m.sold,price:int_(m.price,0,999999),limit:int_(m.limit,0,999),pics:pics}
+  return {id:m.id,name:txt_(m.name,30,true),cold:!!m.cold,hot:!!m.hot,sold:!!m.sold,price:int_(m.price,0,999999),limit:int_(m.limit,0,999),pics:pics}
  })
  ok_(size<2500000,'사진 용량을 줄여 주세요.')
  ok_(Array.isArray(p.places)&&p.places.length<=500,'장소는 500개 이내로 등록해 주세요.')
  let places=[]
  p.places.forEach(s=>{s=txt_(s,40,true);if(!places.some(t=>keyPlace_(t)===keyPlace_(s)))places.push(s)})
- return {date,start,end,period:int_(p.period,1,20),mode:p.mode,gate:p.gate,service:p.service,each:int_(p.each,1,999),daily:int_(p.daily,1,999),queue:int_(p.queue,1,999),cup:!!p.cup,free:!!p.free,disposable:!!p.disposable,menu,places}
+ const base=bannerDefaults_()
+ const headline=txt_(p.headline==null?base.headline:p.headline,36,true)
+ const message=String(p.message==null?base.message:p.message).replace(/\r\n?/g,'\n').trim()
+ ok_(message.length<=180,'배너 안내 문구는 180자 이내로 작성해 주세요.')
+ return {headline,message,askTime:p.askTime!==false,trip:int_(p.trip==null?3:p.trip,1,99),date,start,end,period:int_(p.period,1,20),mode:p.mode,gate:p.gate,service:p.service,each:int_(p.each,1,999),daily:int_(p.daily,1,999),queue:int_(p.queue,1,999),cup:!!p.cup,free:!!p.free,disposable:!!p.disposable,menu,places}
 }
 function qty_(items){return items.reduce((a,it)=>a+it.qty,0)}
 function used_(orders){let n=0,q=0,by={};for(const o of orders){
@@ -90,9 +99,12 @@ function take_(d,day,p,now,practice){
  ok_(p.date===c.date&&p.cv===d.cv,'카페 설정이 변경됐어요. 새로 확인한 뒤 주문해 주세요.')
  if(!practice){let g=gate_(c,u,now);ok_(g==='open',gateText_(g))}
  ok_(['pickup','delivery'].includes(p.method)&&(c.service==='both'||c.service===p.method),'수령 방법을 확인해 주세요.')
+ const slot=asks_(c,p.method)?p.slot:''
+ ok_(!asks_(c,p.method)||['now','later'].includes(slot),'음료를 받을 시간을 선택해 주세요.')
  const name=txt_(p.name,24,true)
  let place=p.method==='pickup'?'':txt_(p.place,40,true)
- ok_(Array.isArray(p.items)&&p.items.length>=1&&p.items.length<=c.each,'장바구니를 확인해 주세요.')
+ ok_(Array.isArray(p.items)&&p.items.length>=1,'장바구니를 확인해 주세요.')
+ ok_(p.items.length<=c.each&&p.items.every(x=>Number.isInteger(x.qty)&&x.qty>0)&&qty_(p.items)<=c.each,limitNotice_())
  const items=p.items.map(it=>{
   const m=c.menu.find(x=>x.id===it.id)
   ok_(m&&['hot','cold'].includes(it.temp)&&m[it.temp],'메뉴 또는 온도를 다시 선택해 주세요.')
@@ -102,14 +114,14 @@ function take_(d,day,p,now,practice){
   u.by[m.id]=(u.by[m.id]||0)+qty
   return {id:m.id,name:m.name,temp:it.temp,cup:it.cup,qty:qty,note:txt_(it.note,120),price:c.free?0:m.price}
  })
- ok_(qty_(items)<=(practice?c.each:room_(c,u)),c.mode==='live'&&u.q+qty_(items)>c.queue?'지금 주문이 어려워요. 주문 수량을 줄이거나 잠시 후 다시 시도해 주세요.':'주문 가능한 수량을 초과했어요.')
+ ok_(qty_(items)<=(practice?c.each:room_(c,u)),c.mode==='live'&&u.q+qty_(items)>c.queue?'지금 주문이 어려워요. 주문 수량을 줄이거나 잠시 후 다시 시도해 주세요.':limitNotice_())
  if(place&&!practice){
   let k=keyPlace_(place),std=c.places.find(s=>keyPlace_(s)===k)
   if(std)place=std
   else if(c.places.length<500)c.places.push(place)
   if(k&&k.length<=40){let b='p:'+k;d.freq[b]=(d.freq[b]||0)+1}
  }
- const o={id:p.id,no:day.orders.length+1,guest:p.guest,date:c.date,period:c.period,name,place,method:p.method,items,stage:'new',times:{new:now},rev:1,undo:[]}
+ const o={id:p.id,no:day.orders.length+1,guest:p.guest,date:c.date,period:c.period,slot,name,place,method:p.method,items,stage:'new',times:{new:now},rev:1,undo:[]}
  day.orders.push(o);return o
 }
 function active_(d){return d.training?d.practice:(d.days[d.c.date]||day_())}
@@ -120,12 +132,19 @@ function change_(d,r,role,now){
  if(!d.training)d.days[d.c.date]=day
  if(a==='order'){
    ok_(!d.training,'지금은 연습 중이에요.');take_(d,day,p,now,false)
+ }else if(a==='reorder'){
+   ok_(staff,'제조 순서를 바꿀 권한이 없어요.')
+   ok_(p.ver===d.ver&&p.date===d.c.date&&p.practice===d.training,'주문이 바뀌었어요. 순서 조정을 다시 열어 주세요.')
+   const waiting=new Set(day.orders.filter(o=>o.stage==='new').map(o=>o.id))
+   ok_(Array.isArray(p.ids)&&(p.ids.length===0||p.ids.length===waiting.size&&new Set(p.ids).size===waiting.size&&p.ids.every(x=>waiting.has(x))),'대기 주문만 순서를 바꿀 수 있어요.')
+   day.manual=p.ids.slice()
  }else if(a==='advance'||a==='miss'||a==='cancel'||a==='undo'){
    ok_(staff&&(['advance','miss'].includes(a)||teacher),'변경 권한이 없어요.')
    ok_(d.training===p.practice&&p.date===d.c.date,'수업 화면이 바뀌었어요. 새로 확인해 주세요.')
    let o=day.orders.find(x=>x.id===p.id)
    ok_(o&&o.rev===p.rev,'다른 화면에서 이미 처리했어요. 현황을 다시 확인해 주세요.')
    process_(o,a,now)
+   if(day.manual&&o.stage!=='new')day.manual=day.manual.filter(id=>id!==o.id)
  }else{
    ok_(teacher,'교사용 화면에서 변경해 주세요.')
    if(a==='settings'){
@@ -141,6 +160,14 @@ function change_(d,r,role,now){
     d.training=!!p.on;d.cv++
    }else if(a==='clear'){
     ok_(d.training,'연습 모드를 켜 주세요.');d.practice=day_()
+   }else if(a==='roomPractice'){
+    ok_(d.training&&d.c.service!=='pickup'&&asks_(d.c,'delivery'),'연습 모드에서 예약 배달과 수령 시점 질문을 켜 주세요.')
+    ok_(d.practice.orders.length===0,'이 예시는 연습 주문이 없을 때 사용할 수 있어요.')
+    ok_(Array.isArray(p.ids)&&p.ids.length===5&&new Set(p.ids).size===5,'다시 시도해 주세요.')
+    ;['A','B','C','D','E'].forEach((name,i)=>{
+       const menu=d.c.menu[i%d.c.menu.length]
+       take_(d,d.practice,{name,id:p.ids[i],guest:p.guest,cv:d.cv,date:d.c.date,method:'delivery',place:i<3?'1학년실':'2학년실',slot:i===0||i===3?'later':'now',items:[{id:menu.id,temp:menu.cold&&(!menu.hot||i%2===0)?'cold':'hot',cup:'shared',qty:1,note:''}]},now,true)
+    })
    }else if(a==='practice'){
     ok_(d.training,'연습 모드를 켜 주세요.');take_(d,d.practice,p,now,true)
    }else if(a==='notes'){
@@ -150,7 +177,8 @@ function change_(d,r,role,now){
  d.ver++
 }
 function snapshot_(d,r,role,now){
- const c=cp_(d.c),day=active_(d)
+ const c=Object.assign(bannerDefaults_(),cp_(d.c)),day=active_(d)
+ for(const m of c.menu)delete m.en
  const out={now,ver:d.ver,cv:d.cv,c,training:d.training,orders:[],used:used_(day.orders)}
  const safe=o=>{let x=cp_(o);delete x.guest;delete x.undo;return x}
  if(role==='order'){
@@ -159,6 +187,7 @@ function snapshot_(d,r,role,now){
    if(validGuest_(r.guest))out.orders=actual.orders.filter(o=>o.guest===r.guest).map(safe)
  }else if(['student','board','admin'].includes(role)){
    out.orders=day.orders.map(safe)
+   out.manual=(day.manual||[]).slice()
    if(role==='admin'){
      out.history=Object.keys(d.days).map(date=>({date,...summarize_(d.days[date]),from:d.days[date].from||'',to:d.days[date].to||'',period:d.days[date].period||''})).sort((a,b)=>b.date.localeCompare(a.date))
    }

@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
 const get=f=>fs.readFileSync(path.join(__dirname,f),'utf8'), put=(f,data)=>fs.writeFileSync(path.resolve(__dirname,'..',f),data)
 const shell=get('shell.html'),model=get('shared.js')
-const app=['app.js','panels.js','events.js'].map(get).join('\n')
+const app=['app.js','panels.js','workflow.js','events.js'].map(get).join('\n')
 const html=shell.replace('__CSS__',()=>get('ui.css')).replace('__ART__',()=>get('assets.json')).replace('__ICONS__',()=>get('icons.json')).replace('__SHARED__',()=>model).replace('__APP__',()=>app)
 const preview=html.replace('__DEMO__','true').replace('__INITIAL_VIEW__','order')
 const install=html.replace('__DEMO__','false')
