@@ -74,7 +74,7 @@ function tripHint(t){
 }
 function groupCard(t){
  const done=t.total===t.prepared
- return `<article class="tripCard ${done?'completeTrip':'partialTrip'}"><div class="between wrap">
+ return `<article class="tripCard ${done?'completeTrip':'partialTrip'} ${t.total>config().trip?'multipleTrips':''}"><div class="tripDest between wrap">
  <h3>${icon('MapPin')} ${esc(t.place)}</h3>${timeBadge(t)}</div>
  <div class="between wrap batchline"><b>${done?'배달 준비 완료':'준비 중'}</b><strong>${t.prepared}/${t.total}잔</strong></div>
  <div class="tripMeter"><div style="width:${100*t.prepared/t.total}%"></div></div>
@@ -84,11 +84,16 @@ function groupCard(t){
 function activeBoard(all){
  const {make,ready,out,held}=plan(),pick=listAt('pick')
  if(!all.length)return empty(s.orders.some(isDone)?'모두 전달했어요!':'아직 받은 주문이 없어요.','','',1)
- return `<div class="boardZone ${ready.length&&make.length?'splitFlow':''}">
+ const side=!!(make.length||out.length||held.length||pick.length),split=ready.length&&side
+ const prepared=ready.reduce((sum,t)=>sum+t.ready.length,0)
+ const classes=['boardZone',split?'splitFlow':'',all.length>5?'busyBoard':'',ready.length>2&&split?'manyTrips':'',ready.length>3&&!side?'tripsOnly':'',make.length>7?'longQueue':'',split&&prepared>=5?'moreReady':''].filter(Boolean)
+ return `<div class="${classes.join(' ')}">
  ${ready.length?`<section class="dispatchPane"><h2 class="zoneTitle">${icon('Bike')} 배달 준비</h2><div class="batchGrid">${ready.map(groupCard).join('')}</div></section>`:''}
+ ${side?`<div class="boardLists">
  ${make.length?`<section class="makingPane"><h2 class="zoneTitle">${icon('Coffee')} 만들 순서</h2>${boardRows(make,true)}</section>`:''}
- ${out.length||held.length?`<section><h2 class="zoneTitle">${icon('MapPin')} 배달 중 · 다시 전달할 음료</h2>${boardRows([...out,...held])}</section>`:''}
+ ${out.length||held.length?`<section><h2 class="zoneTitle">${icon('MapPin')} ${out.length?'배달 중':''}${out.length&&held.length?' · ':''}${held.length?'다시 전달할 음료':''}</h2>${boardRows([...out,...held])}</section>`:''}
  ${pick.length?`<section><h2 class="zoneTitle">${icon('ShoppingBag')} 직접 픽업</h2>${boardRows(pick)}</section>`:''}
+ </div>`:''}
  </div>`
 }
 // Reordering is opt-in. The normal ticket never has a drag listener.

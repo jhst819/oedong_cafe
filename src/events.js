@@ -88,7 +88,7 @@ async function act(full){
    adjustment.items=tripPlan(s.orders,config()).waiting;adjustment.reset=true;redrawAdjust();return
  }
  if(a==='saveQueue')return saveQueue()
- if(a==='work'){studentTab=k;render();return}
+ if(a==='work'){studentTab=k;render();window.scrollTo(0,0);return}
  if(a==='fold'){unfold=!unfold;render();if(unfold)document.querySelector('.fold').scrollIntoView({block:'nearest'});return}
  if(a==='fullscreen'){if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();return}
  if(['cancel','undo','step','miss','yesCancel','yesUndo'].includes(a)){
@@ -108,14 +108,15 @@ async function act(full){
        $('.workQueue .ticket')?.scrollIntoView({block:'nearest'})
        toast(group.place+' · '+group.prepared+'/'+group.total+'잔 준비했어요.');return
      }
-     if(changed.stage==='ready'||changed.stage==='pickup'){
+     if(role==='student'&&changed.stage==='done')window.scrollTo(0,0)
+     if(role==='student'&&['making','ready','pickup'].includes(changed.stage)){
        const target=[...document.querySelectorAll('.ticket')].find(el=>el.querySelector('[data-act^="step:'+k+':"]'))
        if(target)target.scrollIntoView({block:'nearest'})
      }
      toast(no(o)+'번 · '+(changed.stage==='done'?'전달했어요!':stages[changed.stage]))
    }return
  }
- if(a==='adm'){admTab=k;discard();render();return}
+ if(a==='adm'){admTab=k;discard();render();window.scrollTo(0,0);return}
  if(a==='discard'){discard();render();toast('저장된 설정을 불러왔어요.');return}
  if(a==='save'||a==='gate'||a==='confirmdate'){
    if(a!=='confirmdate'){collectSettings();if(a==='gate'){adminDraft.gate=k;$('#gate').value=k}}

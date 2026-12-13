@@ -108,10 +108,10 @@ function loginScreen(){
  app.innerHTML=header()+`<main class="container"><div class="card gate">${mascot(1)}<h2 class="center">${roleMap[role][1]}</h2><p class="center muted sp mb">교사가 관리하는 ‘외동_시작’ 시트에서<br>이 화면의 입장 코드를 확인하세요.</p><form id="login" class="stack"><input type="password" id="pin" maxlength="32" autocomplete="off" required placeholder="입장 코드" aria-label="입장 코드"><button class="primary">입장하기</button></form></div></main>`
 }
 function header(){
- const customer=role==='order',count=qty_(cart)
+ const customer=role==='order',count=qty_(cart),display=role==='board'&&s
  return `<header class="top"><div class="container topbar">${btn('role:order',logo(),'logo','aria-label="외동 카페 주문 홈"')}
- ${customer?`<nav class="nav">${btn('home','메뉴 주문',view==='menu'?'selected':'')}${btn('mine','내 주문',view==='mine'?'selected':'')}</nav>`:`<strong class="row gap role-title">${icon(roleMap[role][0])}${roleMap[role][1]}</strong>`}
- <div class="tools">${DEMO?'<span class="demo-label">이 기기에서 체험 중</span>':''}
+ ${display?boardHeading():customer?`<nav class="nav">${btn('home','메뉴 주문',view==='menu'?'selected':'')}${btn('mine','내 주문',view==='mine'?'selected':'')}</nav>`:`<strong class="row gap role-title">${icon(roleMap[role][0])}${roleMap[role][1]}</strong>`}
+ <div class="tools">${display?syncBtn()+(document.fullscreenEnabled?ib('fullscreen','Maximize','전체 화면'):''):''}${DEMO&&!display?'<span class="demo-label">이 기기에서 체험 중</span>':''}
  ${customer?btn('cart',icon('ShoppingBag')+`<span class="count">${count}</span>`,'cartbtn','aria-label="장바구니 '+count+'잔"'):(!DEMO&&token?ib('lock','LockKeyhole','화면 잠그기'):'')}
  ${btn('roles',icon('LayoutGrid')+'<span>화면 전환</span>'+icon('ChevronDown'),'switch','aria-label="화면 전환"')}</div></div></header>`
 }
@@ -122,7 +122,7 @@ function render(){
  if(!s)return
  shownGate=gate()
  if(role==='admin'&&(!adminDraft||!dirty))adminDraft=cp_(config())
- app.innerHTML=header()+(s.training&&role!=='order'?'<div class="practice">연습 모드 · 실제 주문과 따로 관리해요.</div>':'')+`<main class="container ${role==='board'?'boards':role}">`+(role==='order'?(view==='menu'?menu():mine()):role==='student'?student():role==='board'?board():admin())+'</main>'
+ app.innerHTML=header()+(s.training&&!['order','board'].includes(role)?'<div class="practice">연습 모드 · 실제 주문과 따로 관리해요.</div>':'')+`<main class="container ${role==='board'?'boards':role}">`+(role==='order'?(view==='menu'?menu():mine()):role==='student'?student():role==='board'?board():admin())+'</main>'
 }
 function scene(){
  return `<div class="scene" aria-hidden="true"><svg class="squiggle" viewBox="0 0 540 230" preserveAspectRatio="none" fill="none">

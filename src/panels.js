@@ -32,11 +32,18 @@ function boardRows(arr,ordered=false){
  return `<div class="card"><div class="tableRow thead"><span>${ordered?'순서':'번호'}</span><span>선생님</span><span>메뉴와 요청사항</span><span>배달 장소 / 픽업</span><span>진행 상황</span></div>
  ${arr.map((o,i)=>`<div class="tableRow"><div>${ordered?`<b class="position">${i+1}</b> <small>주문 ${no(o)}</small>`:no(o)}</div><span>${esc(o.name)}</span>${itemList(o)}<span class="dest">${icon(o.place?'MapPin':'ShoppingBag')} ${esc(o.place||'직접 픽업')}${timeBadge(o)}</span><span>${pill(o)}</span></div>`).join('')}</div>`
 }
+function boardHeading(){
+ const all=s.orders.filter(pending)
+ return `<div class="boardHeading"><h1>오늘 만들어야 할 음료</h1>
+ <div class="boardMeta">${s.training?'<strong class="rehearsal">연습 모드</strong>':DEMO?'<strong class="rehearsal">체험판</strong>':''}<span>${config().date} · ${config().period}교시</span><b>남은 주문 ${all.length}건 · ${sumCups(all)}잔</b></div></div>`
+}
 function board(){
  const all=s.orders.filter(pending),done=s.orders.filter(isDone).reverse()
- let stats=[['주문 대기',s.orders.filter(o=>o.stage==='new').length],['만드는 중',s.orders.filter(o=>o.stage==='making').length],['배달',listAt('delivery').length],['픽업 대기',listAt('pick').length],['전달 완료',done.length]]
- return title('오늘 만들어야 할 음료',config().date+' · '+config().period+'교시 · 남은 주문 '+all.length+'건 · '+all.reduce((a,b)=>a+qty_(b.items),0)+'잔',syncBtn()+(document.fullscreenEnabled?ib('fullscreen','Maximize','전체 화면'):''))+
- tiles(stats.map(([k,v])=>[k,v+'건']))+activeBoard(all)+
+ const count=stage=>s.orders.filter(o=>o.stage===stage).length
+ const stats=[['주문 대기',count('new')],['만드는 중',count('making')],['배달 준비',count('ready')],['배달 중',count('out')]]
+ if(count('hold'))stats.push(['미전달',count('hold')])
+ stats.push(['픽업 대기',count('pickup')],['전달 완료',done.length])
+ return tiles(stats.map(([k,v])=>[k,v+'건']))+activeBoard(all)+
  btn('fold',`<span>${icon('CircleCheck')} 완료한 주문 ${done.length}건</span><span>${unfold?'접기':'펼치기'} ${icon(unfold?'ChevronUp':'ChevronDown')}</span>`,'secondary fold','aria-expanded="'+unfold+'"')+
  (unfold?(done.length?boardRows(done):empty('아직 완료한 주문이 없어요.')):'')
 }
@@ -64,7 +71,7 @@ function adminOpen(){
  </div><div class="callout" id="settingTime">한국 시간 기준으로 주문을 받아요. 마감 후에도 접수한 주문을 처리할 수 있어요.</div>
  <div class="fields">${selectField('gate','접수 상태',c.gate,[['open','시간에 맞춰 열기'],['paused','일시 중지'],['closed','주문 마감']])}${selectField('pricing','가격 표시',c.free?'free':'paid',[['free','무료 · 가격 숨김'],['paid','메뉴별 가격 표시']])}</div>
  </div>
- <div class="card stack"><h3>주문 수량 제한</h3><div class="fields">
+ <div class="card stack"><h3>주문 수량 제한</h3><div class="fields limits">
  ${numberField('each','한 번에 최대 (잔)',c.each)+numberField('daily','하루 최대 (잔)',c.daily)+numberField('queue','실시간 제조 대기 (잔)',c.queue)}</div>
  <p class="muted">실시간 주문은 제조 대기 수량이 한도에 이르면 잠시 멈추고, 한도 아래로 줄면 자동으로 다시 열려요.</p>
  <h3>컵 선택</h3><div class="wrap">${check('cup','개인컵 허용',c.cup)+check('disposable','일회용컵 허용',c.disposable)}</div>
