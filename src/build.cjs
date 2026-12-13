@@ -5,7 +5,7 @@ const shell=get('shell.html'),model=get('shared.js')
 const routes=JSON.parse(get('routes.json')),slugs=Object.values(routes)
 if(Object.keys(routes).sort().join(',')!=='admin,board,student'||new Set(slugs).size!==3||
    !slugs.every(x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{1,47}$/.test(x)&&!['src','test','admin','student','board','order'].includes(x)))throw Error('Invalid or duplicate screen paths')
-const app=['app.js','panels.js','workflow.js','events.js'].map(get).join('\n')
+const app=['app.js','panels.js','guide.js','workflow.js','events.js'].map(get).join('\n')
 const html=shell.replace('__CSS__',()=>get('ui.css')).replace('__ART__',()=>get('assets.json')).replace('__ICONS__',()=>get('icons.json')).replace('__SHARED__',()=>model).replace('__APP__',()=>app)
 const standalone=html.replace('__PAGES__','false').replace('__LINK__','')
 const preview=standalone.replace('__DEMO__','true').replace('__INITIAL_VIEW__','order')

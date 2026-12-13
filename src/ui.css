@@ -388,3 +388,81 @@ dialog{scroll-padding-block:76px 96px}
 .updateSteps kbd{display:inline-block;padding:3px 7px;font:600 .85rem/1.6 system-ui;background:var(--paper);border:1px solid var(--line);border-radius:7px}
 #copyState{font-size:.96rem;color:var(--green);font-weight:bold;padding:7px 0}
 @media(max-width:540px){.updateCard{padding:18px}.updateHead img{width:54px}.updateSteps li{padding-left:33px}.updateSteps li:before{height:24px;width:24px;line-height:24px;top:22px;font-size:.87rem}.updateSteps h2{font-size:1.08rem}.updateSteps p,.updateSteps .primary{font-size:.94rem}.updateSteps kbd{font-size:.76rem;padding:3px 4px}}
+/* Teacher handbook */
+#adminGuide{margin-top:26px;background:#fff;border:1px solid #e2d7c9;border-radius:20px;box-shadow:var(--shadow);scroll-margin-top:96px}
+#adminGuide summary{display:flex;align-items:center;list-style:none;cursor:pointer;gap:14px;line-height:1.4}
+#adminGuide summary::-webkit-details-marker{display:none}
+#adminGuide summary:focus-visible{outline-offset:-3px;border-radius:14px}
+.guideHead{padding:17px 23px;font-size:1.19rem}
+.guideHead strong{font-weight:800;letter-spacing:-.035em}
+.guideBook,.guideTopics summary span{display:grid;place-items:center;flex:none;border-radius:12px;width:39px;height:39px;background:#f5e9da;color:#7e4b30}
+.guideBook .ic{width:23px;height:23px}
+.guideSwitch{display:inline-flex;align-items:center;gap:9px;margin-left:auto;font-size:.94rem;font-weight:650;color:#775743;white-space:nowrap}
+.guideSwitch span+span,#adminGuide[open] .guideSwitch span:first-child{display:none}
+#adminGuide[open] .guideSwitch span+span{display:inline}
+#adminGuide[open] .guideSwitch .ic,.guideTopics details[open]>summary>.ic{transform:rotate(180deg)}
+#adminGuide[open] .guideHead{border-bottom:1px solid var(--line)}
+.guideBody{display:grid;grid-template-columns:minmax(289px, .88fr) minmax(0,1.65fr);gap:28px;align-items:start;padding:23px}
+.guideChecks{background:#faf5ec;border-radius:17px;padding:18px 21px 11px}
+.guideCheckTitle,.guideMeter,.guideReset{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.guideCheckTitle img{width:51px;mix-blend-mode:multiply}.guideCheckTitle h3{font-size:1.16rem}
+.guideMeter{margin:9px 0;color:var(--green);font-weight:700;font-size:.88rem;font-variant-numeric:tabular-nums}
+.guideMeter output{white-space:nowrap}
+.guideMeter progress{width:100%;min-width:0;height:7px;flex:1;border:0;border-radius:7px;overflow:hidden;background:#e8dece;accent-color:var(--green)}
+.guideMeter progress::-webkit-progress-bar{background:#e8dece}
+.guideMeter progress::-webkit-progress-value{background:#48745a;border-radius:7px}
+.guideList label{display:flex;align-items:center;gap:11px;min-height:44px;padding:7px 0;font-size:1rem;font-weight:600;cursor:pointer}
+.guideList input{margin:0;width:21px;height:21px;min-height:0;padding:0;accent-color:var(--green);cursor:pointer;flex:none}
+.guideList input:checked+span{color:var(--green)}
+.guideList label:has(:disabled){cursor:default;color:var(--muted)}
+.guideList small{background:#f5dfcf;color:#853a20;padding:3px 9px;border-radius:20px;font-weight:750;font-size:.82rem}
+.guideReset{margin-top:8px;border-top:1px solid #e7dccd;padding-top:4px}
+.guideReset small{font-size:.83rem;color:#705f51}
+.guideReset button{min-height:42px;flex:none;font-size:.86rem;text-decoration:underline;text-underline-offset:3px;color:#75503a}
+.guideTopics details{scroll-margin:96px 0 28px}
+.guideTopics details+details{border-top:1px solid var(--line)}
+.guideTopics summary{min-height:62px;padding:10px 8px;font-size:1.04rem}
+.guideTopics summary span{width:35px;height:35px;font-size:.98rem;border-radius:11px}
+.guideTopics summary>.ic{margin-left:auto;color:var(--muted);width:19px;height:19px}
+.guideTopics details:nth-child(3n+1) summary span{background:#e8f2e9;color:#356247}
+.guideTopics details:nth-child(3n) summary span{background:#e9f0f6;color:#335c7c}
+.guideTopics details[open]>summary{color:var(--green)}
+.guideText{padding:0 8px 20px 57px;line-height:1.65;color:#5b4c43;font-size:.97rem}
+.guideText b{color:var(--coffee)}.guideText p+p{margin-top:9px}
+.guideText dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;background:#fbf8f4;padding:15px;border-radius:14px;margin:12px 0 0}
+.guideText dl+p{margin-top:12px}.guideText dt{font-weight:750;color:var(--coffee)}.guideText dd{margin:0}
+.guideText .guideNote{background:#fff2df;color:#774626;border-radius:10px;padding:10px 13px}
+.guideSteps{display:flex;flex-wrap:wrap;gap:7px;padding:0;margin:3px 0 13px;list-style:none}
+.guideSteps li{display:flex;align-items:center;gap:6px;padding:6px 10px 6px 7px;border-radius:9px;background:#edf4ee;color:#28543c;font-size:.92rem;font-weight:700}
+.guideSteps span{display:grid;place-items:center;color:white;background:var(--green);border-radius:50%;width:22px;height:22px;font-size:.8rem}
+@media(hover:hover){.guideTopics summary:hover,.guideHead:hover{background:#fcf9f5;border-radius:15px}}
+@media(max-width:930px){
+ .guideBody{grid-template-columns:1fr;gap:14px;padding:18px}
+ .guideList{display:grid;grid-template-columns:1fr 1fr;column-gap:12px}
+}
+@media(max-width:620px){
+ #adminGuide{border-radius:16px;margin-top:18px;scroll-margin-top:76px}
+ #adminGuide summary{gap:9px}
+ .guideHead{padding:14px;font-size:1.04rem}
+ .guideBook{width:32px;height:32px;border-radius:10px}.guideBook .ic{width:20px;height:20px}
+ .guideSwitch{font-size:.83rem;gap:3px}
+ .guideBody{padding:12px;gap:10px}
+ .guideChecks{padding:13px 15px 7px}
+ .guideCheckTitle img{width:42px}.guideCheckTitle h3{font-size:1.05rem}
+ .guideList{grid-template-columns:1fr}
+ .guideList label{font-size:.93rem;gap:9px}
+ .guideTopics summary{font-size:.96rem;padding:10px 2px;min-height:57px}
+ .guideTopics summary span{width:31px;height:31px}
+ .guideText{font-size:.94rem;padding:1px 3px 16px}
+ .guideText dl{gap:8px 12px;padding:11px}
+ .guideText dt{min-width:64px;max-width:85px}
+ .guideSteps{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+ .guideSteps li{font-size:.84rem;gap:4px;padding:6px}
+}
+@media(max-width:365px){
+ .guideHead{padding:12px 9px;font-size:.94rem}
+ .guideSwitch{font-size:.77rem}
+ .guideSteps li{padding:5px 3px;font-size:.8rem}
+ .guideSteps span{width:19px;height:19px}
+ .guideChecks{padding-inline:10px}
+}

@@ -139,7 +139,10 @@ function render(){
  if(!s)return
  shownGate=gate()
  if(role==='admin'&&(!adminDraft||!dirty))adminDraft=cp_(config())
+ const guide=role==='admin'?$('#adminGuide'):null
+ const guideFocus=guide?.contains(document.activeElement)?document.activeElement:null
  app.innerHTML=header()+(s.training&&!['order','board'].includes(role)?'<div class="practice">연습 모드 · 실제 주문과 따로 관리해요.</div>':'')+`<main class="container ${role==='board'?'boards':role}">`+(role==='order'?(view==='menu'?menu():mine()):role==='student'?student():role==='board'?board():admin())+'</main>'
+ if(role==='admin')mountAdminGuide(guide,guideFocus)
 }
 function scene(){
  return `<div class="scene" aria-hidden="true"><svg class="squiggle" viewBox="0 0 540 230" preserveAspectRatio="none" fill="none">

@@ -190,7 +190,7 @@ document.addEventListener('input',e=>{
  if(t.id==='request'&&draft)draft.note=t.value
  if(t.id==='who')checkout.name=t.value
  if(t.id==='place'){checkout.place=t.value;$('#places').innerHTML=suggestions()}
- if(role==='admin'&&t.id!=='pin'&&!['sampleMenu','sampleMethod','sampleTemp','sampleQty','samplePlace','sampleSlot','historyDate'].includes(t.id)){
+ if(role==='admin'&&!t.closest('#adminGuide')&&t.id!=='pin'&&!['sampleMenu','sampleMethod','sampleTemp','sampleQty','samplePlace','sampleSlot','historyDate'].includes(t.id)){
    markDirty()
    if(t.id==='period')$('#ownPreview').innerHTML=ownNotice().replace(config().period+'교시',esc(t.value)+'교시')
  }
