@@ -127,6 +127,44 @@ const website=http.createServer((req,res)=>{
     await bare.close()
    }
    assert.equal(requests,0)
+   const home=await open(base,1366)
+   const choices=home.getByRole('navigation',{name:'사용할 화면을 선택해 주세요'})
+   const linkFor=k=>choices.getByRole('link',{name:new RegExp('^'+labels[k])})
+   await choices.waitFor()
+   assert.equal(home.url(),base)
+   assert.equal(await home.title(),'화면 선택 · 외동 카페')
+   assert.equal(await choices.getByRole('link').count(),4)
+   assert.equal(await home.locator('#schoolAddress,#pin,.product').count(),0)
+   assert.deepEqual(await choices.locator('a').evaluateAll(links=>links.map(a=>a.href)),[url(),...['student','board','admin'].map(k=>base+'?view='+k)])
+   assert.equal(await home.locator('script[src]').count(),0)
+   assert(!fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8').includes(pageFile.match(/const orderDeployment='([^']+)'/)[1]))
+   for(const [w,h] of [[1366,768],[768,1024],[1024,600],[600,800],[390,844],[360,640],[320,568],[844,390]]){
+    await home.setViewportSize({width:w,height:h})
+    assert(await noOverflow(home))
+    if([1366,390,320,600].includes(w))await picture(home,'home-'+w)
+    assert(await choices.locator('a').evaluateAll(links=>links.every(a=>a.getBoundingClientRect().height>=64&&a.scrollWidth<=a.clientWidth+1)))
+    const last=await linkFor('admin').boundingBox()
+    if(h>=600)assert(last.y+last.height<=h)
+   }
+   await home.setViewportSize({width:390,height:844})
+   for(const k of ['student','board','admin']){
+    if(k==='student')await linkFor(k).press('Enter')
+    else await linkFor(k).click()
+    await home.waitForSelector('#pin')
+    assert.equal(home.url(),url(k))
+    assert.equal(await home.locator('#schoolAddress,main.student,main.boards,main.admin').count(),0)
+    await home.goBack();await choices.waitFor();assert.equal(home.url(),base)
+   }
+   await home.reload();await choices.waitFor()
+   assert.equal(requests,0)
+   await linkFor('order').click();await see(home,'주문표 연결됨')
+   assert.equal(home.url(),url())
+   assert.equal(await home.locator('#schoolAddress,#pin').count(),0)
+   await home.goBack();await choices.waitFor();assert.equal(home.url(),base)
+   await home.goto(base+'index.html');await choices.waitFor()
+   await home.goto(base+'?via=kakao');await choices.waitFor()
+   await home.close();assert.equal(orderWrites,0)
+   console.log('PASS: four home links, direct guest menu, protected logins, no data request on home, back, reload, keyboard, eight sizes')
    legacy=true
    await root.fill('#schoolAddress',url());await root.click('#schoolLink button')
    await see(root,'주문표에 연결하지 못했어요')
@@ -138,7 +176,7 @@ const website=http.createServer((req,res)=>{
    await root.context().grantPermissions(['clipboard-write','clipboard-read'])
    await root.bringToFront();await tap(root,'copySchool:order')
    assert.equal(await root.evaluate(()=>navigator.clipboard.readText()),url())
-   for(const alias of [original,base,shortBase+'?via=kakao',base+'?view=order#c='+key,shortBase+'#c='+key,url()]){
+   for(const alias of [original,base+'?view=order',shortBase+'?via=kakao',base+'?view=order#c='+key,shortBase+'#c='+key,url()]){
     const order=await open(alias,390)
     await see(order,'주문표 연결됨')
     assert.equal(order.url(),url())

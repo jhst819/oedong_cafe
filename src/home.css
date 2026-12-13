@@ -1,0 +1,38 @@
+/* The home screen shares the in-app switcher's typography, colors and icons. */
+.schoolHome{width:min(580px,calc(100% - 36px));margin:auto;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding:36px 0 max(36px,env(safe-area-inset-bottom))}
+.homeHead{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding:0 5px 24px}
+.homeLogo{width:140px;margin-bottom:16px;mix-blend-mode:multiply}
+.homeHead h1{font-size:clamp(1.22rem,4.9vw,1.74rem);line-height:1.36}
+.homeHead>img{width:82px;mix-blend-mode:multiply;flex:none}
+.homeLinks{display:grid;gap:14px}
+.homeLinks a.rolebtn{display:flex;align-items:center;gap:17px;min-height:98px;border-radius:20px;padding:17px 18px;color:var(--ink);font-size:1.22rem;font-weight:750;line-height:1.4;text-decoration:none;transition:background-color .15s,border-color .15s}
+.homeLinks .rolebtn:not(.current){background:#fffdfa}
+.homeLinks .rolebtn small{margin-top:5px;font-size:1.03rem;line-height:1.48;color:#695e55}
+.homeLinks .rolebtn .ic{width:31px;height:31px}
+.homeLinks .rolebtn .ic:last-child{width:28px;height:28px}
+.homeLinks .rolebtn:is(:focus-visible,:active){background:#efe2d2;border-color:#a88564}
+@media(hover:hover){.homeLinks .rolebtn:hover{background:#efe2d2;border-color:#a88564}}
+.homeHint{display:flex;align-items:baseline;justify-content:center;gap:7px;margin:20px 4px 0;font-size:.9rem;line-height:1.55;color:var(--muted)}
+.homeHint .ic{align-self:flex-start;margin-top:.14em;width:1.14em;height:1.14em}
+@media(max-width:540px),(max-height:660px){
+ .schoolHome{width:min(540px,calc(100% - 32px));padding:24px 0 max(24px,env(safe-area-inset-bottom))}
+ .homeHead{padding:0 2px 19px;gap:4px}
+ .homeHead>img{width:clamp(50px,15vw,66px)}
+ .homeLogo{width:115px;margin-bottom:11px}
+ .homeHead h1{font-size:clamp(1.08rem,5.4vw,1.38rem)}
+ .homeLinks{gap:11px}
+ .homeLinks a.rolebtn{padding:14px;min-height:83px;gap:12px;border-radius:16px;font-size:1.08rem}
+ .homeLinks .rolebtn .ic{width:25px;height:25px}
+ .homeLinks .rolebtn .ic:last-child{width:21px;height:21px}
+ .homeLinks .rolebtn small{font-size:.89rem;margin-top:4px}
+ .homeHint{font-size:.82rem;margin-top:16px}
+}
+@media(max-width:374px),(max-height:580px){
+ .schoolHome{padding:16px 0 max(16px,env(safe-area-inset-bottom))}
+ .homeHead{padding-bottom:14px}
+ .homeLinks{gap:9px}
+ .homeLinks a.rolebtn{padding:12px 10px;gap:9px;min-height:76px;font-size:1rem}
+ .homeLinks .rolebtn small{font-size:.83rem}
+ .homeHint{margin-top:12px;font-size:.79rem}
+}
+@media(prefers-reduced-motion:reduce){.homeLinks a.rolebtn{transition:none}}

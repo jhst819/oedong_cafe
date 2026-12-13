@@ -1,0 +1,41 @@
+<main class="schoolHome" id="schoolHome" hidden>
+ <header class="homeHead">
+  <div>
+   <div class="homeLogo"><img alt="OEDONG CAFE" src="__LOGO__"></div>
+   <h1 id="chooseScreen">사용할 화면을 선택해 주세요</h1>
+  </div>
+  <img alt="" src="__BEAN__">
+ </header>
+ <nav class="homeLinks" aria-labelledby="chooseScreen">
+  __LINKS__
+ </nav>
+ <p class="homeHint">__LOCK__<span>학생 태블릿, 전자칠판, 교사 관리에는 입장 코드가 필요해요.</span></p>
+</main>
+<script>
+// Load the existing app only for a screen or a legacy link. The start page
+// does not need a Google connection, a user session or an order request.
+(()=>{
+ const query=new URLSearchParams(location.search)
+ const home=document.getElementById('schoolHome')
+ const root=document.getElementById('app')
+ const install=query.get('install')==='1'
+ if(!location.hash&&!install&&!query.has('view')){
+  root.replaceChildren(home)
+  home.hidden=false
+  window.addEventListener('hashchange',()=>location.reload())
+  return
+ }
+ home.remove()
+ const appScript=document.createElement('script')
+ appScript.src="./cafe.js?v=__VERSION__"
+ const target=query.get('view')
+ if(!location.hash&&!install&&['student','board','admin'].includes(target)){
+  // Use the existing classroom link builder. Protected pages perform login.
+  appScript.onload=()=>{
+   if(connectSchool(schoolPath('order')))location.replace(schoolUrl(target))
+  }
+ }
+ appScript.onerror=()=>{root.textContent='화면을 열지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'}
+ document.body.append(appScript)
+})()
+</script>

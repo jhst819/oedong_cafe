@@ -28,7 +28,23 @@ const orderPage=entry('../').replace('<title>외동 카페</title>',[
  '<meta property="og:type" content="website">'
 ].join('\n'))
 put('cafe.js',bundle)
-put('index.html',entry('./'))
+// Render a lightweight landing page with the same role labels as the switcher.
+const art=JSON.parse(get('assets.json')),icons=JSON.parse(get('icons.json'))
+const roleMap=vm.runInNewContext('('+get('app.js').match(/^const roleMap=(.+)$/m)[1]+')')
+const icon=name=>`<svg class="ic" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true">${icons[name]}</svg>`
+const links=Object.entries(roleMap).map(([key,[symbol,name,about]])=>{
+ const order=key==='order',href=order?'./'+routes.order+'/':'./?view='+key
+ return `<a href="${href}" class="rolebtn${order?' current':''}">${icon(symbol)}<span class="grow">${name}<small>${about}</small></span>${icon(order?'Check':'ChevronRight')}</a>`
+}).join('\n  ')
+const home=get('home.html').replace('__LOGO__',art.logo).replace('__BEAN__',art.bean1)
+ .replace('__LINKS__',()=>links).replace('__LOCK__',icon('LockKeyhole')).replace('__VERSION__',rev(bundle))
+new vm.Script(home.split('<script>')[1].split('</script>')[0])
+put('index.html',entry('./').replace(/<script [^>]*><\/script>/,()=>home)
+ .replace('</head>',()=>'<style>'+get('home.css')+'</style></head>').replace('<title>외동 카페</title>',[
+ '<title>화면 선택 · 외동 카페</title>',
+ '<meta property="og:title" content="외동 카페 · 화면 선택">',
+ '<meta property="og:description" content="교직원 주문, 학생 태블릿, 전자칠판, 교사 관리 화면을 선택하세요.">'
+].join('\n')))
 for(const slug of slugs){
  fs.mkdirSync(path.resolve(__dirname,'..',slug),{recursive:true})
  put(slug+'/index.html',slug===routes.order?orderPage:entry('../'))
