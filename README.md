@@ -4,14 +4,33 @@
 
 중학교 바리스타 수업에서 쓰는 모바일 주문 앱입니다. 교직원이 음료를 신청하면 학생은 한 대의 태블릿에서 주문을 관리하고 교실 전자칠판으로 전체 현황을 확인합니다.
 
-**[기존 설치 업데이트 안내와 코드 복사](https://jhst819.github.io/oedong_cafe/?install=1)** · [연결판 코드 원문](https://raw.githubusercontent.com/jhst819/oedong_cafe/main/Code.gs) · [가상 주문 체험판](./demo.html)
+## 화면별 주소
 
-교내 공유용 GitHub Pages 링크와 기존 Google 웹 앱에서 같은 주문표를 사용합니다. 짧은 기본 주소에서는 교내 링크 입력 화면만 열립니다. **교직원에게는 교내 주문 링크 전체를 전달하세요.**
+| 화면 | GitHub Pages 기본 주소 | 사용할 기기 |
+| --- | --- | --- |
+| [교직원 주문](https://jhst819.github.io/oedong_cafe/) | `/oedong_cafe/` | 교직원 휴대폰과 컴퓨터 |
+| [학생 태블릿](https://jhst819.github.io/oedong_cafe/oedong_tab/) | `/oedong_cafe/oedong_tab/` | 주문 확인과 배달 처리용 태블릿 |
+| [전자칠판](https://jhst819.github.io/oedong_cafe/oedong_delivery/) | `/oedong_cafe/oedong_delivery/` | 교실 전자칠판 |
+| [교사 관리](https://jhst819.github.io/oedong_cafe/oedong_manager/) | `/oedong_cafe/oedong_manager/` | 담당 교사 컴퓨터 |
+
+위 링크를 열고 학교에서 받은 교내 링크 전체를 붙여 넣으면 해당 화면으로 이동합니다. 공개 저장소에는 학교 연결 정보와 입장 코드를 올리지 않습니다.
+
+### 교내에서 사용할 링크 관리
+
+1. **교사 관리 › 접근 관리 › 기기별 바로가기**에서 원하는 화면의 **링크 복사**를 누릅니다. 복사한 링크에는 학교 연결 정보가 포함돼 있습니다.
+2. 각 기기에서 해당 링크를 열어 즐겨찾기에 저장합니다. **열기**를 누르면 새 탭에서 확인할 수 있습니다. 브라우저 탭 제목과 경로는 화면 전환에 맞춰 바뀝니다.
+3. 교직원에게는 **교직원 주문**의 링크만 전달합니다. 학생, 전자칠판, 관리자 입장 코드는 별도로 관리합니다. 이전에 쓰던 교내 링크도 계속 열립니다.
+
+### 설치와 체험
+
+**[기존 설치 업데이트 안내와 코드 복사](https://jhst819.github.io/oedong_cafe/?install=1)** · [연결판 코드 원문](https://raw.githubusercontent.com/jhst819/oedong_cafe/main/Code.gs) · [가상 주문 체험판](https://jhst819.github.io/oedong_cafe/demo.html)
+
+교내 공유용 GitHub Pages 링크와 기존 Google 웹 앱에서 같은 주문표를 사용합니다. **화면 주소만 변경할 때는 Google 앱을 다시 배포할 필요가 없습니다.**
 
 | 파일 | 사용 방법 |
 | --- | --- |
 | [Code.gs](./Code.gs) | Google Apps Script에 붙여 넣는 단일 파일입니다. Google 웹 앱 화면과 GitHub Pages용 주문 처리 기능을 포함합니다. |
-| [index.html](./index.html) | 교내 공유용 GitHub Pages 화면입니다. 주문표에 연결할 수 없을 때는 재시도와 구글 웹 앱 열기를 안내합니다. |
+| [index.html](./index.html) · [cafe.js](./cafe.js) | 교내 공유용 GitHub Pages 진입 화면과 네 화면이 함께 사용하는 앱입니다. |
 | [demo.html](./demo.html) | 가상 주문 3건을 제공하는 체험판입니다. 이 브라우저에만 저장됩니다. 실제 주문을 받지 마세요. |
 | [src](./src) | 화면, 주문 처리 규칙, 서버, 디자인, 이미지의 원본 소스입니다. |
 | [test](./test) | 모의 스프레드시트와 브라우저 테스트입니다. |
@@ -121,10 +140,14 @@ GitHub Pages에서는 **교사 관리 › 접근 관리**에서 복사한 기기
 
 ## 유지보수
 
-교내 링크는 GitHub Pages 기본 주소 끝에 `#c=`와 웹 앱 배포 ID를 붙인 형식입니다. 수업용 화면은 `#` 앞에 `?view=student`, `?view=board`, `?view=admin`을 사용합니다. 링크를 확인하기 전에는 접속 정보와 입장 코드를 전송하지 않습니다. 주소 비교용 SHA-256 값은 임의의 구글 스크립트에 연결되는 것을 막습니다. 사용자 인증은 각 화면의 입장 코드와 서버에서 처리합니다.
+GitHub Pages의 각 화면 주소 끝에 `#c=`와 기존 웹 앱 배포 ID를 붙이면 교내 링크가 됩니다. 기존 `?view=student`, `?view=board`, `?view=admin`도 해당 화면의 새 경로로 열립니다. Google 웹 앱의 `/exec` 주소는 그대로 유지합니다.
+
+주소 이름을 바꿀 때는 [src/routes.json](./src/routes.json)에서 `student`, `board`, `admin`의 값만 서로 다르게 수정한 후 `node src/build.cjs`를 실행합니다. 화면별 폴더와 `cafe.js`, 기본 `index.html`, 이 문서의 링크 표를 함께 반영합니다. 이름은 소문자로 시작하고 영문 소문자, 숫자, 밑줄, 하이픈으로 입력합니다. 이전 경로의 즐겨찾기도 계속 쓰려면 이전 이름에 대한 별칭을 유지하세요. 입장 코드는 경로와 별도로 학교의 비공개 주문표에서 관리합니다.
+
+링크를 확인하기 전에는 접속 정보와 입장 코드를 전송하지 않습니다. 주소 비교용 SHA-256 값은 임의의 구글 스크립트에 연결되는 것을 막습니다. 사용자 인증은 각 화면의 입장 코드와 서버에서 처리합니다.
 
 새 설치 또는 새 배포로 ID가 바뀌면 `src/pages.js`의 `classDigest`를 배포 ID 문자열만의 SHA-256 값(UTF-8, 줄바꿈 없이, 소문자 16진수)으로 교체한 뒤 다시 빌드합니다. 주소나 ID를 직접 소스에 저장하지 마세요. 기존 배포를 새 버전으로 수정할 때는 이 작업이 필요 없습니다.
 
-Node.js 18 이상에서 원본 변경 후 `node src/build.cjs`를 실행하면 `Code.gs`, `index.html`, `demo.html`이 만들어집니다. `node test/rules.cjs`는 주문·권한·마감·기록을 검사합니다. `node test/priority.cjs`는 배달 시점, 교무실별 우선순위, 순서 조정과 연습 기록 분리를 검사합니다. Playwright와 Chrome이 설치되어 있으면 `node test/screens.cjs`로 모바일, 학생, 전자칠판, 관리 화면을 모의 서버에서 함께 검사할 수 있습니다. `node test/devices.cjs`는 가상 주문으로 휴대폰과 컴퓨터 주문, 태블릿 회전, 전자칠판 10건 표시, 교사용 설정 저장을 확인합니다. `node test/pages.cjs`는 임시 배포 ID와 로컬 서버로 링크 검증, 설치 코드 복사, 교차 출처 POST와 리디렉션, 응답 유실 시 주문 확인, 네 기기의 주문 처리를 검사합니다. 모든 검사는 Google 계정 연결이나 실제 주문 생성 없이 실행됩니다. 실제 배포 후 교내 기기와 카카오톡에서 별도 확인이 필요합니다.
+Node.js 18 이상에서 원본 변경 후 `node src/build.cjs`를 실행하면 `Code.gs`, `demo.html`, `cafe.js`와 각 화면의 `index.html`이 만들어집니다. `node test/rules.cjs`는 주문·권한·마감·기록을 검사합니다. `node test/priority.cjs`는 배달 시점, 교무실별 우선순위, 순서 조정과 연습 기록 분리를 검사합니다. Playwright와 Chrome이 설치되어 있으면 `node test/screens.cjs`로 모바일, 학생, 전자칠판, 관리 화면을 모의 서버에서 함께 검사할 수 있습니다. `node test/devices.cjs`는 가상 주문으로 휴대폰과 컴퓨터 주문, 태블릿 회전, 전자칠판 10건 표시, 교사용 설정 저장을 확인합니다. `node test/pages.cjs`는 임시 배포 ID와 로컬 서버로 링크 검증, 설치 코드 복사, 교차 출처 POST와 리디렉션, 응답 유실 시 주문 확인, 네 기기의 주문 처리를 검사합니다. 모든 검사는 Google 계정 연결이나 실제 주문 생성 없이 실행됩니다. 실제 배포 후 교내 기기와 카카오톡에서 별도 확인이 필요합니다.
 
 영문 로고와 콩 캐릭터는 외동 카페 제공 자료입니다. 메뉴 이미지는 이 앱을 위해 제작한 예시 사진입니다. 아이콘은 [Lucide](https://lucide.dev/)를 사용했습니다. [아이콘 라이선스](./LICENSE-lucide.txt)

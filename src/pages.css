@@ -1,0 +1,23 @@
+.screenAccess{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start;gap:20px}
+.screenAccess>.card{min-width:0}
+@media(max-width:1020px){.screenAccess{grid-template-columns:1fr;max-width:740px;margin:auto}}
+.classLinks .linkRows{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.deviceLink{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;padding:16px 18px}
+.deviceLink+.deviceLink{border-top:1px solid var(--line)}
+.deviceLink:first-child{background:#faf5ee}
+.deviceMark{background:#f2e8db;color:#76472d;border-radius:15px;width:46px;height:46px;display:grid;place-items:center;font-size:1.25rem}
+.deviceLink:nth-child(2) .deviceMark{background:#e5f2e9;color:#376249}
+.deviceLink:nth-child(3) .deviceMark{background:#e5eff8;color:#325a83}
+.deviceLink:nth-child(4) .deviceMark{background:#f0e9f4;color:#714f83}
+.deviceLabel{display:grid;gap:2px;min-width:0}
+.deviceLabel code{color:#6f6259;font: .9rem/1.5 Consolas,monospace;letter-spacing:0}
+.deviceActions{display:flex;gap:9px}
+.deviceActions .btnsmall{display:inline-flex;justify-content:center;align-items:center;text-decoration:none;font-weight:700;padding:8px 13px;min-height:44px;min-width:62px;font-size:.91rem;color:var(--coffee)}
+.deviceActions .primary{color:#fff}
+@media(max-width:600px){
+ .deviceLink{grid-template-columns:auto minmax(0,1fr);gap:10px 13px;padding:15px}
+ .deviceActions{grid-column:1/-1;display:grid;grid-template-columns:2fr 3fr;gap:8px}
+ .deviceActions .btnsmall{padding:9px 5px}
+ .deviceMark{width:40px;height:40px;border-radius:13px}
+ .deviceLabel code{font-size:.81rem}
+}

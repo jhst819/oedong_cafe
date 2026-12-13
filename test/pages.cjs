@@ -20,7 +20,8 @@ assert(post({role:'order',action:'sync'}).result.c)
 const listen=s=>new Promise(r=>s.listen(0,'127.0.0.1',()=>r('http://127.0.0.1:'+s.address().port)))
 const close=s=>{s.closeAllConnections();s.close()}
 const origin={'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'}
-let pageHtml,base,apiBase,dataBase,legacy=false,dropNext=false,requests=0,orderWrites=0
+let pageScript,base,apiBase,dataBase,legacy=false,dropNext=false,requests=0,orderWrites=0
+const slugs=require('../src/routes.json')
 const data=new Map(),errors=[]
 const output=http.createServer((req,res)=>{
  if(req.method!=='GET'||!data.has(req.url))errors.push('bad redirect')
@@ -50,19 +51,29 @@ const website=http.createServer((req,res)=>{
   res.end(fs.readFileSync(path.resolve(__dirname,'../Code.gs')));return
  }
  if(req.url.includes('favicon.ico')){res.writeHead(204);res.end();return}
- res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(pageHtml)
+ const here=new URL(req.url,'http://localhost').pathname
+ if(here==='/oedong_cafe/cafe.js'){
+   res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});res.end(pageScript);return
+ }
+ if(here==='/oedong_cafe/src/ui.css'){
+   res.writeHead(200,{'Content-Type':'text/css; charset=utf-8'});res.end(fs.readFileSync(path.resolve(__dirname,'../src/ui.css')));return
+ }
+ const dir=['',...Object.values(slugs).map(x=>x+'/')].find(s=>['/oedong_cafe/'+s,'/oedong_cafe/'+s+'index.html'].includes(here))
+ if(dir===undefined){errors.push('unexpected path');res.writeHead(404);res.end();return}
+ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(fs.readFileSync(path.resolve(__dirname,'..',dir,'index.html')))
 })
 ;(async()=>{
  const browser=await chromium.launch({channel:process.env.PW_BROWSER||'chrome',headless:true})
  try{
    dataBase=await listen(output);apiBase=await listen(api);base=(await listen(website))+'/oedong_cafe/'
-   const pageFile=fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8')
+   const pageFile=fs.readFileSync(path.resolve(__dirname,'../cafe.js'),'utf8')
    assert(!/\/macros\/s\/[a-zA-Z0-9_-]{32}/.test(pageFile))
    assert(pageFile.includes('DEMO=false, PAGES=true'))
-   pageHtml=pageFile.replace('https://jhst819.github.io/oedong_cafe/',base)
+   pageScript=pageFile.replace('https://jhst819.github.io/oedong_cafe/',base)
      .replace(/const classDigest='[0-9a-f]{64}'/,"const classDigest='"+digest+"'")
      .replace('https://script.google.com/macros/s/',apiBase+'/macros/s/')
-   const url=(role='order')=>base+(role==='order'?'':'?view='+role)+'#c='+key
+   const url=(role='order')=>base+(role==='order'?'':slugs[role]+'/')+'#c='+key
+   const labels={order:'교직원 주문',student:'학생 태블릿',board:'전자칠판',admin:'교사 관리'}
    const tap=async(p,act)=>p.locator('[data-act="'+act+'"]').first().click()
    const see=async(p,text)=>p.getByText(text,{exact:false}).first().waitFor({state:'visible'})
    const picture=async(p,id)=>{if(process.env.CAFE_CHECK)await p.screenshot({path:path.join(process.env.CAFE_CHECK,id+'.png'),fullPage:true})}
@@ -87,6 +98,21 @@ const website=http.createServer((req,res)=>{
    const wrong=await open(base+'?view=admin#c='+uid(),340)
    await see(wrong,'일치하지 않아요');assert.equal(await wrong.locator('#pin').count(),0)
    assert.equal(requests,0);await wrong.close()
+   for(const [role,slug] of Object.entries(slugs)){
+    const short=base+slug+'/'
+    const bare=await open(short,375)
+    await see(bare,labels[role]+' 연결하기');assert(await noOverflow(bare))
+    await bare.fill('#schoolAddress',url());await bare.click('#schoolLink button')
+    await bare.waitForSelector('#pin')
+    assert.equal(bare.url(),url(role));assert((await bare.title()).startsWith(labels[role]))
+    await bare.reload();await bare.waitForSelector('#pin')
+    for(const alias of [role,slug]){
+     await bare.goto(base+'?view='+alias+'#c='+key);await bare.waitForSelector('#pin')
+     assert.equal(bare.url(),url(role));assert((await bare.title()).startsWith(labels[role]))
+    }
+    await bare.close()
+   }
+   assert.equal(requests,0)
    legacy=true
    await root.fill('#schoolAddress',url());await root.click('#schoolLink button')
    await see(root,'주문표에 연결하지 못했어요')
@@ -100,11 +126,27 @@ const website=http.createServer((req,res)=>{
     await p.waitForSelector('main.'+(role==='board'?'boards':role))
     return p
    }
+   await tap(root,'roles');await tap(root,'role:student');await root.waitForSelector('#pin')
+   assert.equal(root.url(),url('student'));await tap(root,'roles');await root.locator('#panel [data-act="role:order"]').click();await see(root,'주문표 연결됨');assert.equal(root.url(),url())
    const admin=await station('admin',1366)
-   await tap(admin,'adm:security');await see(admin,'교직원 주문 링크 복사')
+   await tap(admin,'adm:security');await see(admin,'기기별 바로가기')
    await admin.context().grantPermissions(['clipboard-write','clipboard-read'])
-   await admin.bringToFront();await tap(admin,'copySchool:order')
-   assert.equal(await admin.evaluate(()=>navigator.clipboard.readText()),url())
+   await admin.bringToFront();await picture(admin,'links')
+   for(const w of [320,414,768,1024,1280,1440]){
+    await admin.setViewportSize({width:w,height:820})
+    assert(await noOverflow(admin))
+    assert(await admin.locator('.deviceLabel').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)))
+   }
+   for(const [role,label] of Object.entries(labels)){
+     const a=admin.getByRole('link',{name:label+' 새 탭에서 열기'})
+     assert.equal(await a.getAttribute('href'),url(role))
+     assert.equal(await a.getAttribute('rel'),'noopener noreferrer')
+     await admin.getByRole('button',{name:label+' 링크 복사'}).click()
+     await see(admin,label+' 링크를 복사했어요.')
+     assert.equal(await admin.evaluate(()=>navigator.clipboard.readText()),url(role))
+   }
+   await admin.setViewportSize({width:375,height:820});assert(await noOverflow(admin));await picture(admin,'links-small')
+   await admin.setViewportSize({width:1366,height:900})
    await tap(admin,'adm:open');await tap(admin,'gate:open');await see(admin,'주문 접수 중')
    const student=await station('student',800),board=await station('board',1600)
    await root.bringToFront();await root.reload();await see(root,'한 잔의 쉬는 시간');await picture(root,'order')
@@ -135,6 +177,6 @@ const website=http.createServer((req,res)=>{
    const direct=call({role:'admin',action:'login',data:{code:codes().admin}})
    assert.equal(direct.orders[0].stage,'done');assert.equal(direct.orders.length,1)
    assert.deepEqual(errors,[])
-   console.log('PASS: isolated Pages link, wrong hash, legacy server, CORS POST & redirect, admin link copy, lost reply recovery, no duplicates, guest separation, all four roles, direct RPC, classroom delivery')
+   console.log('PASS: four distinct paths, protected screens, aliases, refresh, tab titles, all link copies, isolated Pages link, wrong hash, legacy server, CORS POST & redirect, admin link copy, lost reply recovery, no duplicates, guest separation, all four roles, direct RPC, classroom delivery')
  }finally{await browser.close();[website,api,output].forEach(close)}
 })().catch(e=>{console.error(e,errors);process.exitCode=1})

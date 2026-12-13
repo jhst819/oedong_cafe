@@ -2,15 +2,29 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
 const get=f=>fs.readFileSync(path.join(__dirname,f),'utf8'), put=(f,data)=>fs.writeFileSync(path.resolve(__dirname,'..',f),data)
 const shell=get('shell.html'),model=get('shared.js')
+const routes=JSON.parse(get('routes.json')),slugs=Object.values(routes)
+if(Object.keys(routes).sort().join(',')!=='admin,board,student'||new Set(slugs).size!==3||
+   !slugs.every(x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{1,47}$/.test(x)&&!['src','test','admin','student','board','order'].includes(x)))throw Error('Invalid or duplicate screen paths')
 const app=['app.js','panels.js','workflow.js','events.js'].map(get).join('\n')
 const html=shell.replace('__CSS__',()=>get('ui.css')).replace('__ART__',()=>get('assets.json')).replace('__ICONS__',()=>get('icons.json')).replace('__SHARED__',()=>model).replace('__APP__',()=>app)
 const standalone=html.replace('__PAGES__','false').replace('__LINK__','')
 const preview=standalone.replace('__DEMO__','true').replace('__INITIAL_VIEW__','order')
 const install=standalone.replace('__DEMO__','false')
-const pages=html.replace('__PAGES__','true').replace('__DEMO__','false').replace('__INITIAL_VIEW__','order').replace('__LINK__',()=>get('pages.js'))
+const pages=html.replace('__PAGES__','true').replace('__DEMO__','false').replace('__INITIAL_VIEW__','order').replace('__LINK__',()=>get('pages.js').replace('__SCHOOL_PATHS__',JSON.stringify(routes)))
 const client='function clientHtml_(){return [\n'+(install.match(/[\s\S]{1,3500}/gu)||[]).map(a=>JSON.stringify(a)).join(',\n')+'\n].join("")}\n'
 const code=[get('server.gs'),model,client,'/* 외동 카페 | GitHub 연결판 2.0 끝 */\n'].join('\n')
 for(const source of [preview,install,pages])new vm.Script(source.split('<script>')[1].split('</script>')[0])
 new vm.Script(code)
-put('index.html',pages);put('demo.html',preview);put('Code.gs',code)
-console.log('Built Pages, demo and Code.gs',pages.length,preview.length,code.length)
+// The four small Pages entry points share one script. Keep Google and demo self-contained.
+const bundle=pages.split('<script>')[1].split('</script>')[0].trim()+'\n'
+const rev=source=>require('node:crypto').createHash('sha256').update(source).digest('hex').slice(0,12)
+const entry=prefix=>shell.replace('<style>__CSS__</style>',()=>`<link rel="stylesheet" href="${prefix}src/ui.css?v=${rev(get('ui.css'))}">\n<style>${get('pages.css')}</style>`)
+ .replace(/<script>[\s\S]*?<\/script>/,()=>`<script src="${prefix}cafe.js?v=${rev(bundle)}"></script>`)
+put('cafe.js',bundle)
+put('index.html',entry('./'))
+for(const slug of slugs){
+ fs.mkdirSync(path.resolve(__dirname,'..',slug),{recursive:true})
+ put(slug+'/index.html',entry('../'))
+}
+put('demo.html',preview);put('Code.gs',code)
+console.log('Built four Pages entries, the shared cafe.js, demo and Code.gs')

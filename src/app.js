@@ -113,6 +113,7 @@ async function call(action='sync',data={},opts={}){
 }
 function enter(r){
  if(!rolesAllowed().includes(r))return
+ if(PAGES)syncSchoolAddress(r)
  if(!DEMO&&role!=='order'&&role!==r)putStore('sessionStorage',sessionKey(),'')
  dismiss();netError('');saveView(r);window.scrollTo(0,0)
  if(!DEMO&&role!=='order'&&!token){loginScreen();return}
