@@ -23,24 +23,47 @@ async function sample(many){
  }
  toast('연습 주문을 추가했어요.')
 }
+function finishOrder(item){
+ if(PAGES)forgetOrder()
+ cart=[];checkout={method:'delivery',name:'',place:'',id:id()};view='mine';render();window.scrollTo(0,0)
+ showDialog('주문 접수',empty('주문을 받았어요!',`<strong>${no(item)}번 · ${esc(item.name)} 선생님</strong><br>${item.period}교시 ${esc(item.place?item.place+' 배달':'개별학습반 픽업')}`, '',1)+(item.items.some(i=>i.cup==='own')?ownNotice():''),btn('close','내 주문 확인','primary full'))
+}
 async function submitOrder(){
+ if(PAGES&&checkingOrder)return uncertainOrder()
  const g=gate();if(g!=='open')return toast(gateText_(g))
  if(asks_(config(),checkout.method)&&!checkout.slot){$('#timing')?.scrollIntoView({block:'center'});return toast('음료를 받을 시간을 선택해 주세요.')}
  if(!checkout.name.trim()){$('#who').focus();return toast('이름을 입력해 주세요.')}
  if(checkout.method==='delivery'&&!checkout.place.trim()){$('#place').focus();return toast('배달 장소를 입력해 주세요.')}
  if(!cart.length)return
  if(await call('order',{...checkout,cv:s.cv,date:config().date,guest,items:cart},{quiet:true})){
-  const item=s.orders.find(a=>a.id===checkout.id)
-  cart=[];checkout={method:'delivery',name:'',place:'',id:id()};view='mine';render();window.scrollTo(0,0)
-  showDialog('주문 접수',empty('주문을 받았어요!',item?`<strong>${no(item)}번 · ${esc(item.name)} 선생님</strong><br>${item.period}교시 ${esc(item.place?item.place+' 배달':'개별학습반 픽업')}`:'내 주문에서 확인해 주세요.', '',1)+(item&&item.items.some(i=>i.cup==='own')?ownNotice():''),btn('close','내 주문 확인','primary full'))
+  finishOrder(s.orders.find(a=>a.id===checkout.id))
  }
 }
 function markDirty(){if(!dirty){lastCv=s.cv;dirty=true}}
 function discard(){dirty=false;lastCv=0;adminDraft=cp_(s.c)}
+async function copyInstall(){
+ const state=$('#copyState')
+ const info=message=>{if(state){state.hidden=false;state.textContent=message}else toast(message)}
+ info('연결 코드를 확인하고 있어요…')
+ try{
+  const res=await fetch('./Code.gs',{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}),txt=await res.text()
+  if(!res.ok||!txt.startsWith('/* 외동 카페 | GitHub 연결판 2.0')||!txt.includes('function doPost(e)')||
+      !txt.includes('function clientHtml_()')||!txt.trimEnd().endsWith('/* 외동 카페 | GitHub 연결판 2.0 끝 */'))throw Error()
+  try{await navigator.clipboard.writeText(txt);info('복사했어요. Apps Script 편집기에 붙여 넣어 주세요.')}
+  catch{
+   info('선택된 코드를 복사한 후 다음 단계로 이동해 주세요.')
+   showDialog('연결 코드 복사','<p>전체가 선택됐어요. Ctrl + C로 복사해 주세요.</p><textarea aria-label="설치 코드" id="gasText" rows="7" spellcheck="false" readonly></textarea>')
+   const field=$('#gasText');field.value=txt;field.focus();field.select()
+  }
+ }catch{info('코드를 가져오지 못했어요. 아래 링크에서 코드 원문 전체를 복사해 주세요.')}
+}
 async function act(full){
  const [a,k,l]=full.split(':'),i=Number(k)
  if(a==='close'){dismiss();return}
  if(busy)return
+ if(a==='copycode'&&(DEMO||PAGES&&$('#copyState')))return copyInstall()
+ if(PAGES&&a==='copySchool')return copySchool(k)
+ if(PAGES&&a==='verifyOrder')return call('sync',{},{full:true})
  if(a==='roles')return changeRole()
  if(a==='lock')return lockScreen()
  if(a==='retry')return enter(role)
@@ -152,18 +175,6 @@ async function act(full){
    if(await call('notes',{date:recDate,people:$('#people').value,memo:$('#memo').value},{quiet:true})){discard();render();toast('수업 기록을 저장했어요.')}return
  }
  if(a==='csv')return downloadRecords()
- if(a==='copycode'&&DEMO){
-  try{
-   const res=await fetch('./Code.gs'),txt=await res.text()
-   if(!res.ok||!txt.startsWith('/* 외동 카페')||!txt.includes('function clientHtml_()'))throw Error()
-   try{await navigator.clipboard.writeText(txt);toast('설치 코드를 모두 복사했어요. Apps Script에 붙여 넣어 주세요.')}
-   catch{
-     showDialog('설치 코드 복사','<p>아래 전체 선택된 코드를 복사해 주세요.</p><textarea id="gasText" rows="7" readonly></textarea>')
-     const field=$('#gasText');field.value=txt;field.focus();field.select()
-   }
-  }catch{toast('아래 GitHub 링크에서 Code.gs 파일을 복사해 주세요.')}
-  return
- }
  if(a==='codes'&&!DEMO){
   let p=Object.fromEntries(['student','board','admin'].map(k=>[k,$('#'+k+'Code').value]))
   if(!Object.values(p).some(Boolean))return toast('변경할 코드를 입력해 주세요.')
@@ -209,6 +220,7 @@ async function poll(){
  setTimeout(poll,role==='order'?(view==='mine'?8500:18000):5500)
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&s&&!busy&&!dirty)call()})
-const queryView=DEMO?new URLSearchParams(location.search).get('view'):null
-enter(rolesAllowed().includes(queryView)?queryView:INIT)
-setTimeout(poll,5000)
+const queryView=DEMO||PAGES?new URLSearchParams(location.search).get('view'):null
+const firstView=rolesAllowed().includes(queryView)?queryView:INIT
+if(PAGES)openSchool(firstView)
+else {enter(firstView);setTimeout(poll,5000)}

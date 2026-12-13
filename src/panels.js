@@ -144,7 +144,7 @@ function adminHistory(){
 }
 function adminSecurity(){return `<div class="narrow stack"><div class="card stack"><h2>화면별 입장 코드</h2><p>교직원은 로그인 없이 주문할 수 있어요. 수업용 화면은 각각 다른 코드를 사용합니다.</p>
  ${DEMO?'<div class="callout">체험판은 모든 화면을 바로 확인할 수 있어요. Google 설치본에서는 설치할 때 입장 코드가 생성되고, 이곳에서 변경할 수 있습니다.</div>':`<p class="muted">변경할 코드만 입력하세요. 영문 또는 숫자 8~32자입니다. ‘외동_시작’ 시트에도 반영돼요.</p>${['student','board','admin'].map(k=>field(k+'Code',roleMap[k][1],'','password','autocomplete="new-password" maxlength="32"')).join('')}${btn('codes','입장 코드 변경','primary')}`}
- </div>${DEMO?installSection():''}</div>`}
+ </div>${PAGES?schoolAccess():DEMO?installSection():''}</div>`}
 function installSection(){
  return `<div class="card stack"><h2>학교 기기 연결하기</h2>
  <p>이 화면은 체험판이에요. 실제 주문은 교사용 구글 스프레드시트에 웹 앱을 설치하면 여러 기기에서 함께 볼 수 있어요.</p>

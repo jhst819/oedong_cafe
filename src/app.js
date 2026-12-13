@@ -12,7 +12,7 @@ const putStore=(s,k,v)=>{try{window[s].setItem(k,v);return true}catch{return fal
 const roleMap={order:['Coffee','교직원 주문','메뉴를 고르고 내 주문을 확인해요.'],student:['Tablet','학생 태블릿','주문을 확인하고 배달·픽업을 관리해요.'],board:['Monitor','전자칠판','진행 중인 주문을 크게 보여 줘요.'],admin:['Settings','교사 관리','영업, 메뉴, 연습, 수업 기록을 관리해요.']}
 const stages={new:'새 주문',making:'만드는 중',ready:'배달 준비',pickup:'픽업 대기',out:'배달 중',hold:'미전달',done:'전달 완료',cancel:'주문 취소'}
 const cups={shared:'다회용컵',own:'개인컵',single:'일회용컵'}
-const baseKey='oedong.cafe.1.',demoKey=baseKey+'sample',guestKey=baseKey+'guest'
+const baseKey=PAGES?'oedong.pages.2.':'oedong.cafe.1.',demoKey=baseKey+'sample',guestKey=baseKey+'guest'
 let guest=inStore('localStorage',guestKey)||id();putStore('localStorage',guestKey,guest)
 let role=INIT,view='menu',filter='all',s=null,offset=0,token='',cart=[],draft=null,checkout={method:'delivery',name:'',place:'',id:id()},studentTab='make',admTab='open',unfold=false,busy=false,fetching=0,shownGate='',localMemory=null,toastTimer,adminDraft,dirty=false,lastDate='',recDate='',lastCv=0
 const clock=()=>Date.now()+offset, config=()=>s.c, gate=()=>s.training?'practice':gate_(config(),s.used,clock())
@@ -54,11 +54,14 @@ function demoCall(r){
  return snapshot_(d,r,r.role,Date.now())
 }
 function transport(r){
+ if(PAGES)return pagesCall(r)
  if(DEMO){const run=()=>demoCall(r);return navigator.locks?navigator.locks.request(demoKey,run):Promise.resolve().then(run)}
  return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(e=>reject(new Error(e.message||'서버에 연결할 수 없어요.'))).rpc(r))
 }
 function netError(msg){
  const box=$('#net');box.hidden=!msg;box.textContent=msg||''
+ const status=$('[data-health]')
+ if(status){status.textContent=msg?'연결 확인 중':'주문표 연결됨';status.classList.toggle('off',!!msg)}
 }
 function sessionKey(){return baseKey+role}
 function saveView(v){role=v;token=inStore('sessionStorage',sessionKey())||'';s=null;fetching++;view='menu';studentTab='make';admTab='open';unfold=false;adminDraft=null;dirty=false;lastDate='';recDate='';busy=false}
@@ -66,18 +69,21 @@ async function call(action='sync',data={},opts={}){
  const read=action==='sync'
  if(busy||(!DEMO&&role!=='order'&&!token&&action!=='login'))return false
  const job=++fetching, current=role
+ if(action==='order'&&PAGES)rememberOrder(data)
  let clicked=document.activeElement
  if(!read){
   busy=true;if(clicked?.tagName==='BUTTON'&&!clicked.disabled){clicked.disabled=true;clicked.setAttribute('aria-busy','true')}
   if(!DEMO)toast('저장하고 있어요…')
  }
  try{
-   const next=await transport({action,data,role,token,guest,ver:read&&!opts.full&&s?s.ver:0})
+   const next=await transport({action,data,role,token,guest,ver:read&&!opts.full&&s&&!(PAGES&&role==='order'&&checkingOrder)?s.ver:0})
    if(job!==fetching||role!==current)return false
+   if(action==='order'&&!next.orders?.some(o=>o.id===data.id))throw Object.assign(Error('내 주문에서 접수 여부를 확인해 주세요.'),{unconfirmed:true})
    netError('');offset=next.now-Date.now()
    if(!read)toastEl.textContent=''
    if(next.same){if(s&&role==='order'&&gate()!==shownGate&&!panel.open)render();return true}
    if(next.token){token=next.token;putStore('sessionStorage',sessionKey(),token)}
+   if(PAGES&&read&&role==='order'&&checkingOrder&&checkReceipt(next))return true
    if(s&&role==='order'&&next.cv!==s.cv)checkout.slot=''
    if(s&&role==='order'&&next.cv!==s.cv&&(cart.length||$('#request'))){
      dismiss();cart=[];checkout.id=id();toast('영업 설정이 바뀌어 메뉴를 다시 골라야 해요.')
@@ -85,10 +91,20 @@ async function call(action='sync',data={},opts={}){
    s=next
    if(!opts.quiet&&!(read&&role==='admin'&&dirty))render()
    return true
- }catch(e){
+  }catch(e){
+   if(job!==fetching||role!==current)return false
+   if(PAGES&&action==='order'){
+    if(e.unconfirmed){
+     uncertainOrder()
+     setTimeout(()=>{if(role==='order'&&checkingOrder&&!busy)call('sync',{},{full:true})},1200)
+     return false
+    }
+    forgetOrder()
+   }
+   if(PAGES&&e.unconfirmed&&!s&&(read||action==='login')){netError('');toastEl.textContent='';schoolUnavailable();return false}
    const msg=String(e.message||e).replace(/^(Exception: |Error: )+/,'')
    if(msg.includes('입장 코드가 필요')){lockScreen();toast(msg)}
-   else if(read){netError('연결 확인 중 · '+msg+' 잠시 후 다시 시도합니다.');if(!s)app.innerHTML=header()+empty('새로고침이 필요해요.',esc(msg),btn('retry','다시 시도','primary'))}
+   else if(read){netError('연결 확인 중 · '+msg+' 새로고침해 주세요.');if(!s)app.innerHTML=header()+empty('새로고침이 필요해요.',esc(msg),btn('retry','다시 시도','primary'))}
    else {toast(msg); if(action!=='login')setTimeout(()=>call('sync',{}, {full:true}),250)}
    return false
  }finally{
@@ -146,13 +162,14 @@ function menu(){
  const heading=is?esc(c.headline):gateText_(g)
  let sub=({paused:'잠시 쉬어 가고 있어요. 조금 뒤에 다시 확인해 주세요.',busy:'기다리는 주문이 많아요. 음료가 준비되면 주문이 다시 열려요.',sold:'다음에 만나요!',practice:'연습이 끝나면 다시 만나요.',early:kDate(c.start)+' '+c.start.slice(11)+'부터 주문할 수 있어요.',closed:'다음 영업 시간에 만나요.',ended:'접수한 주문은 내 주문에서 확인할 수 있어요.'})[g]
  const list=c.menu.filter(m=>filter==='all'||m[filter])
- return `<section class="hero"><div class="hero-copy"><div class="status ${is?'':'off'}">${is?(live?'실시간 주문 중':'예약 주문 중'):(g==='early'?'영업 준비 중':g==='practice'?'연습 모드':g==='busy'||g==='paused'?'잠시 대기':'접수 종료')}</div><h1>${heading}</h1>${is&&c.message?`<p class="bannerText">${esc(c.message)}</p>`:''}<div class="hero-sub">${is?`<span>${icon('Clock3')}${kDate(c.end)} ${c.end.slice(11)} 마감</span><span>${icon('CalendarDays')}${kDate(c.date)} ${c.period}교시 ${service()}</span>`:esc(sub)}</div></div>${scene()}</section>
+ return `${PAGES?schoolHelp():''}<section class="hero"><div class="hero-copy"><div class="status ${is?'':'off'}">${is?(live?'실시간 주문 중':'예약 주문 중'):(g==='early'?'영업 준비 중':g==='practice'?'연습 모드':g==='busy'||g==='paused'?'잠시 대기':'접수 종료')}</div><h1>${heading}</h1>${is&&c.message?`<p class="bannerText">${esc(c.message)}</p>`:''}<div class="hero-sub">${is?`<span>${icon('Clock3')}${kDate(c.end)} ${c.end.slice(11)} 마감</span><span>${icon('CalendarDays')}${kDate(c.date)} ${c.period}교시 ${service()}</span>`:esc(sub)}</div></div>${scene()}</section>
  <section><div class="between sectionTitle"><h2>커피 메뉴</h2><div class="seg" aria-label="온도별 메뉴">${['all','cold','hot'].map(k=>btn('filter:'+k,k==='all'?'전체':temp(k),k===filter?'on':'','aria-pressed="'+(k===filter)+'"')).join('')}</div></div>
  <div class="products">${list.map(m=>{
  const t=filter==='all'?(m.cold?'cold':'hot'):filter, sold=!available_(m,s.used)
  return btn('drink:'+m.id,pic(m,t)+`<div class="info"><div><b>${esc(m.name)}</b>${c.free?'':'<small>'+cash(m.price)+'</small>'}</div><span class="plus">${icon(sold?'Minus':'Plus')}</span></div>`,'product'+(sold?' sold':''),`aria-label="${esc(m.name)} ${sold?'품절':'선택'}" ${sold?'disabled':''}`)
  }).join('')}${list.length%2?`<div class="eco">${icon('Leaf')}<b>${c.cup?'개인컵을 쓰시나요?':'함께 쓰는 다회용컵'}</b><p>${c.cup?c.period+'교시 전에<br>개별학습반으로<br>가져다 주세요.':'외동 카페는<br>다회용컵을 사용해요.'}</p></div>`:''}</div>${!list.length?empty('선택한 온도의 메뉴가 없어요.') :''}
  <div class="footnote">${icon('Leaf')}외동 카페는 다회용컵을 사용해요.${c.cup?' 개인컵도 환영해요!':''}</div></section>
+ ${PAGES?connectionInfo():''}
  ${cart.length?`<div class="narrow formbuttons">${btn('cart',icon('ShoppingBag')+'장바구니 보기 · '+qty_(cart)+'잔','primary full')}</div>`:''}
  ${DEMO?'<p class="center muted sm">체험판 · 이 기기에서만 저장돼요.</p>':''}`
 }
@@ -197,6 +214,6 @@ function mine(){
  let seq=o.method==='delivery'?['new','making','ready','out','done']:['new','making','pickup','done'],idx=seq.indexOf(o.stage)
  return `<div class="card"><div class="between mb"><h2>${no(o)}번</h2>${pill(o)}</div><div class="mb">${esc(o.name)} 선생님 · ${o.place?esc(o.place)+' 배달':'개별학습반 픽업'} · ${o.period}교시${o.slot==='later'?' 끝날 무렵':o.slot==='now'?' 중':''}</div>${itemList(o)}
  ${idx>=0?`<div class="progress">${seq.map((k,i)=>`<span class="${i<idx?'ok':i===idx?'here':''}">${k==='new'?'접수':k==='done'?'완료':stages[k]}</span>`).join('')}</div>`:o.stage==='hold'?'<div class="callout sp">전달하지 못했어요. 개별학습반으로 연락해 주세요.</div>':''}</div>`
- }).join(''):empty('아직 주문이 없어요.','이 기기에서 접수한 이번 수업 주문을 확인할 수 있어요.',btn('home','메뉴 보기','primary'),0)}
+ }).join(''):empty('아직 주문이 없어요.','주문할 때 사용한 브라우저와 링크에서 이번 수업 주문을 확인해 주세요.',btn('home','메뉴 보기','primary'),0)}
  ${s.orders.length?btn('home','메뉴로 돌아가기','secondary'):''}</div>`
 }

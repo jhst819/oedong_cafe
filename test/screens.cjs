@@ -11,7 +11,7 @@ const init=require('./rules.cjs'),fs=require('node:fs'),path=require('node:path'
       try{res.end(JSON.stringify({result:call(JSON.parse(buf))}))}catch(e){res.end(JSON.stringify({err:e.message}))}});return
    }
    res.setHeader('Content-Type','text/html; charset=UTF-8')
-   res.end(u.pathname==='/demo'?fs.readFileSync(path.join(__dirname,'..','index.html')):ctx.doGet({parameter:{view:u.searchParams.get('view')}}))
+   res.end(u.pathname==='/demo'?fs.readFileSync(path.join(__dirname,'..','demo.html')):ctx.doGet({parameter:{view:u.searchParams.get('view')}}))
  })
  await new Promise(r=>server.listen(0,'127.0.0.1',r))
  const home='http://127.0.0.1:'+server.address().port

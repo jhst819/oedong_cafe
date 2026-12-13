@@ -355,3 +355,36 @@ dialog{scroll-padding-block:76px 96px}
  .boardZone.moreReady .batchGrid:has(>.tripCard:nth-child(4)) .batchOrder .row{font-size:.96rem}
  .boardZone.moreReady .batchOrder .temp .ic{display:none}
 }
+/* Public landing screen and classroom connection states */
+.classEntry{max-width:458px;padding:clamp(24px,5vh,66px) 0 36px;display:grid;gap:24px;justify-items:stretch}
+.entryBrand{width:157px;margin:auto;mix-blend-mode:multiply}
+.entryCard{overflow:hidden;isolation:isolate;background:#fff;border:1px solid #e9decf;box-shadow:0 15px 60px #5037270e;border-radius:28px}
+.entryImage{position:relative;aspect-ratio:3.12;overflow:hidden;background:linear-gradient(125deg,#f5ebdb,#ebd8c1)}
+.entryImage .scene{width:84%;height:100%;top:auto;bottom:0;right:8%}
+.entryImage .scene .bean{width:21%;bottom:10%}.entryImage .scene .two{bottom:15%;width:24%}
+.entryImage .scene .one{left:14%}.entryImage .scene .three{left:67%}
+.entryBody{padding:clamp(22px,5vw,34px);gap:16px}
+.entryBody h1{font-size:clamp(1.48rem,6vw,1.88rem)}
+.entryBody .field span{font-size:.92rem}
+#schoolAddress,.linkCopy{width:100%;font-size:16px}
+#schoolError{font-size:.93rem;font-weight:650;color:var(--red)}
+.linkFailure{padding:26px;gap:14px}.linkFailure>img{width:90px;margin:auto}.linkFailure h1{font-size:1.45rem}
+.linkFailure details{margin-top:5px;padding-top:14px;border-top:1px solid var(--line)}
+.linkFailure summary{cursor:pointer;font-size:.92rem;font-weight:680}
+.chatHelp,.linkHealth{display:flex;gap:14px;align-items:center;font-size:.93rem;justify-content:center}
+.chatHelp{padding:11px 16px;justify-content:space-between;border-radius:16px;background:#f0eae1;margin-bottom:16px}
+.chatHelp button{flex:none}.linkHealth{margin:14px 0 0;flex-wrap:wrap;gap:12px 18px}
+.linkHealth .status{font-size:.9rem}.linkHealth button{padding:9px 13px}
+#net{pointer-events:none}
+@media(max-width:540px){.classEntry{gap:18px}.entryBrand{width:136px}.chatHelp{gap:12px;font-size:.82rem;line-height:1.48;padding:12px}.chatHelp button{min-height:42px;padding:6px 10px;font-size:.82rem}.chatHelp b{display:block}.linkFailure{padding:20px}.linkHealth .status{font-size:.83rem}.linkHealth{gap:8px 12px;font-size:.87rem}}
+.updateHelp{max-width:680px;padding:32px 0 54px}.updateCard{margin-top:22px;padding:clamp(22px,5vw,38px)}
+.updateHead{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.updateHead img{width:74px}.updateHead h1{margin-top:4px;font-size:clamp(1.38rem,5vw,1.9rem)}
+.updateSteps{padding:0;list-style:none;counter-reset:step;margin:0}
+.updateSteps li{position:relative;counter-increment:step;padding:23px 0 0 46px}
+.updateSteps li:before{content:counter(step);position:absolute;top:21px;left:0;width:31px;height:31px;text-align:center;background:#f4e8d8;color:#764223;font-weight:800;border-radius:50%;line-height:31px}
+.updateSteps h2{font-size:1.22rem}.updateSteps p{color:#68584e;margin-top:8px}
+.updateSteps b{color:var(--coffee)}.updateSteps .primary{margin:14px 0 6px}.updateSteps a{display:inline-block;padding:5px 0;color:#77503e;font-weight:600;font-size:.91rem;text-underline-offset:4px}
+.updateSteps kbd{display:inline-block;padding:3px 7px;font:600 .85rem/1.6 system-ui;background:var(--paper);border:1px solid var(--line);border-radius:7px}
+#copyState{font-size:.96rem;color:var(--green);font-weight:bold;padding:7px 0}
+@media(max-width:540px){.updateCard{padding:18px}.updateHead img{width:54px}.updateSteps li{padding-left:33px}.updateSteps li:before{height:24px;width:24px;line-height:24px;top:22px;font-size:.87rem}.updateSteps h2{font-size:1.08rem}.updateSteps p,.updateSteps .primary{font-size:.94rem}.updateSteps kbd{font-size:.76rem;padding:3px 4px}}

@@ -3,7 +3,7 @@ const path=require('node:path'),{pathToFileURL}=require('node:url'),{randomUUID}
 const {chromium}=require('playwright')
 const {ctx}=require('./rules.cjs')()
 const time=Date.parse('2026-12-15T00:05:00Z'),uid=()=>randomUUID().replaceAll('-','')
-const base=pathToFileURL(path.resolve(__dirname,'../index.html')).href
+const base=pathToFileURL(path.resolve(__dirname,'../demo.html')).href
 function fixture(mode){
  const db=ctx.first_(time,true),c=db.c,day=ctx.day_()
  db.days[c.date]=day;day.from=c.start;day.to=c.end;day.period=c.period

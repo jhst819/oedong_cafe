@@ -1,4 +1,6 @@
-/* 외동 카페 | 새 비공개 스프레드시트의 Apps Script에 붙여 넣고 setupCafe를 한 번 실행합니다. */
+/* 외동 카페 | GitHub 연결판 2.0
+   기존 설치는 저장 후 배포 관리에서 기존 웹 앱을 새 버전으로 업데이트합니다.
+   새 빈 스프레드시트에 처음 설치할 때에만 setupCafe를 한 번 실행합니다. */
 function setupCafe(){
  const book=SpreadsheetApp.getActiveSpreadsheet()
  if(!book)throw Error('새 구글 스프레드시트의 확장 프로그램에서 Apps Script를 열고 실행해 주세요.')
@@ -30,6 +32,33 @@ function doGet(e){
  const view=String((e&&e.parameter&&e.parameter.view)||'order')
  const safe=['student','admin','board'].includes(view)?view:'order'
  return HtmlService.createHtmlOutput(clientHtml_().replace('__INITIAL_VIEW__',safe)).setTitle('외동 카페').addMetaTag('viewport','width=device-width, initial-scale=1, viewport-fit=cover')
+}
+// The Pages client posts plain text so a browser can follow the ContentService
+// redirect without a preflight. Authority is always checked in rpc().
+function doPost(e){
+ const reply=x=>ContentService.createTextOutput(JSON.stringify(x)).setMimeType(ContentService.MimeType.JSON)
+ const fail=(message,recheck)=>reply({api:'oedong.1',error:message,recheck:!!recheck})
+ let r
+ try{
+   const p=e&&e.postData
+   if(!p||!/^text\/plain(?:;|$)/i.test(p.type||'')||typeof p.contents!=='string'||p.contents.length>3000000)
+     return fail('요청을 확인할 수 없어요.')
+   const input=JSON.parse(p.contents)
+   if(!input||input.api!=='oedong.1'||!input.request)return fail('페이지를 새로 열어 주세요.')
+   r=input.request
+   const allowed={order:['sync','order'],board:['sync','login'],student:['sync','login','advance','miss','reorder'],
+    admin:['sync','login','advance','miss','undo','cancel','reorder','training','practice','clear','roomPractice','notes','settings','codes']}
+   if(!['order','board','student','admin'].includes(r.role)||!allowed[r.role].includes(r.action))
+     return fail('이 화면에서는 할 수 없는 작업이에요.')
+   if(!validGuest_(r.guest)||!r.data||typeof r.data!=='object'||Array.isArray(r.data)||
+      (r.action==='order'&&r.guest!==r.data.guest))return fail('화면을 다시 열어 주세요.')
+   if(r.role==='order')r.token=''
+ }catch(err){return fail('요청을 읽을 수 없어요.')}
+ try{
+   return reply({api:'oedong.1',result:rpc(r)})
+ }catch(err){
+   return err.cafe?fail(err.message):fail('저장소의 응답을 확인할 수 없어요. 잠시 후 다시 확인해 주세요.',true)
+ }
 }
 function readData_(book){
  const sh=book.getSheetByName('외동_데이터')
@@ -77,7 +106,7 @@ function rpc(r){
   if(r.action==='login'){
    const key='wait:'+role,tries=Number(cache.get(key)||0)
    ok_(tries<8,'잠시 기다린 후 다시 시도해 주세요.')
-   if(codes[role]!==String((r.data||{}).code||'').trim()){cache.put(key,String(tries+1),60);throw Error('입장 코드를 확인해 주세요.')}
+   if(codes[role]!==String((r.data||{}).code||'').trim()){cache.put(key,String(tries+1),60);ok_(false,'입장 코드를 확인해 주세요.')}
    cache.remove(key)
    token=Utilities.getUuid().replace(/-/g,'')
    cache.put('session:'+token,role+'|'+codes[role],21600)

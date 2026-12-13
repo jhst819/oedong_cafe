@@ -1,5 +1,5 @@
 // Shared business rules. In Apps Script all helpers end in _ and are private.
-function ok_(pass,why){if(!pass) throw Error(why)}
+function ok_(pass,why){if(!pass){const error=Error(why);error.cafe=true;throw error}}
 function cp_(o){return JSON.parse(JSON.stringify(o))}
 function txt_(s,n,needed){s=String(s==null?'':s).replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim()
  ok_(!needed||s,'빈칸을 채워 주세요.');ok_(s.length<=n,n+'자 이내로 작성해 주세요.');return s}
