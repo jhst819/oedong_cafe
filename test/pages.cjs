@@ -1,11 +1,11 @@
 // Only loopback servers and a new, synthetic deployment ID. No Google requests.
 const {chromium}=require('playwright')
-const {randomUUID,createHash}=require('node:crypto')
+const {randomUUID}=require('node:crypto')
 const assert=require('node:assert/strict')
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path')
 const init=require('./rules.cjs')
 const uid=()=>randomUUID().replace(/-/g,'')
-const key=uid()+uid(),digest=createHash('sha256').update(key).digest('hex')
+const key=uid()+uid()
 const {ctx,codes,read,call}=init()
 ctx.ContentService={MimeType:{JSON:'application/json'},createTextOutput(text){return {setMimeType(m){assert.equal(m,'application/json');return text}}}}
 const invoke=body=>ctx.doPost({postData:{type:'text/plain;charset=UTF-8',contents:body}})
@@ -70,9 +70,13 @@ const website=http.createServer((req,res)=>{
    assert(!/\/macros\/s\/[a-zA-Z0-9_-]{32}/.test(pageFile))
    assert(pageFile.includes('DEMO=false, PAGES=true'))
    pageScript=pageFile.replace('https://jhst819.github.io/oedong_cafe/',base)
-     .replace(/const classDigest='[0-9a-f]{64}'/,"const classDigest='"+digest+"'")
+     .replace(/const orderDeployment='[^']*'/,"const orderDeployment='"+key+"'")
      .replace('https://script.google.com/macros/s/',apiBase+'/macros/s/')
-   const url=(role='order')=>base+(role==='order'?'':slugs[role]+'/')+'#c='+key
+   const url=(role='order')=>base+slugs[role]+'/'+(role==='order'?'':'#c='+key)
+   const original=base+'#c='+key
+   assert(url().length<original.length)
+   assert(pageScript.includes("const orderDeployment='"+key+"'"))
+   assert.equal(url(),base+'order/')
    const labels={order:'교직원 주문',student:'학생 태블릿',board:'전자칠판',admin:'교사 관리'}
    const tap=async(p,act)=>p.locator('[data-act="'+act+'"]').first().click()
    const see=async(p,text)=>p.getByText(text,{exact:false}).first().waitFor({state:'visible'})
@@ -90,7 +94,7 @@ const website=http.createServer((req,res)=>{
    await guide.bringToFront();await tap(guide,'copycode');await see(guide,'복사했어요.')
    assert.equal(await guide.evaluate(()=>navigator.clipboard.readText().then(x=>x.replaceAll('\r',''))),fs.readFileSync(path.resolve(__dirname,'../Code.gs'),'utf8').replaceAll('\r',''))
    await picture(guide,'guide');await guide.setViewportSize({width:320,height:750});assert(await noOverflow(guide));await guide.close()
-   const root=await open(base,375,true)
+   const root=await open(base+'#c='+uid(),375,true)
    await root.waitForSelector('#schoolAddress');await picture(root,'entry')
    await root.fill('#schoolAddress',base+'#c='+uid())
    await root.click('#schoolLink button');await see(root,'링크 전체를 다시 확인')
@@ -98,7 +102,17 @@ const website=http.createServer((req,res)=>{
    const wrong=await open(base+'?view=admin#c='+uid(),340)
    await see(wrong,'일치하지 않아요');assert.equal(await wrong.locator('#pin').count(),0)
    assert.equal(requests,0);await wrong.close()
+   const shortBase=base+slugs.order+'/'
+   const shortBare=await open(shortBase+'#c=invalid',360)
+   await shortBare.waitForSelector('#schoolAddress')
+   assert.equal(await shortBare.locator('meta[property="og:title"]').getAttribute('content'),'외동 카페 · 교직원 음료 주문')
+   assert((await shortBare.title()).startsWith(labels.order));await shortBare.close()
+   for(const badLink of [shortBase+'#invalid',shortBase+'#c='+uid()]){
+    const bad=await open(badLink,360)
+    await see(bad,'일치하지 않아요');assert.equal(requests,0);await bad.close()
+   }
    for(const [role,slug] of Object.entries(slugs)){
+    if(role==='order')continue
     const short=base+slug+'/'
     const bare=await open(short,375)
     await see(bare,labels[role]+' 연결하기');assert(await noOverflow(bare))
@@ -120,6 +134,19 @@ const website=http.createServer((req,res)=>{
    await picture(root,'legacy')
    legacy=false;await tap(root,'retry');await see(root,'주문 접수가 마감')
    await see(root,'카카오톡에서 열었어요');await see(root,'주문표 연결됨')
+   assert.equal(root.url(),url())
+   await root.context().grantPermissions(['clipboard-write','clipboard-read'])
+   await root.bringToFront();await tap(root,'copySchool:order')
+   assert.equal(await root.evaluate(()=>navigator.clipboard.readText()),url())
+   for(const alias of [original,base,shortBase+'?via=kakao',base+'?view=order#c='+key,shortBase+'#c='+key,url()]){
+    const order=await open(alias,390)
+    await see(order,'주문표 연결됨')
+    assert.equal(order.url(),url())
+    assert.equal(await order.locator('#pin').count(),0)
+    assert((await order.title()).startsWith(labels.order))
+    await order.reload();await see(order,'주문표 연결됨')
+    await order.close()
+   }
    async function station(role,w){
     const p=await open(url(role),w)
     await p.fill('#pin',codes()[role]);await p.click('#login button')
@@ -224,14 +251,19 @@ const website=http.createServer((req,res)=>{
    await tap(root,'refresh');await see(root,'배달 완료')
    const direct=call({role:'admin',action:'login',data:{code:codes().admin}})
    assert.equal(direct.orders[0].stage,'done');assert.equal(direct.orders.length,1)
-   await admin.bringToFront();await heading.click()
+   await admin.bringToFront();await tap(admin,'refresh');await see(admin,'최신 주문을 확인했어요');await heading.click()
    await checks.last().check();await chapters.nth(1).locator('summary').click()
    await admin.fill('#date','2026-12-16');await admin.locator('#date').blur()
-   await tap(admin,'save');await see(admin,'설정을 저장했어요')
+   await tap(admin,'save')
+   try{await see(admin,'설정을 저장했어요')}catch(e){
+    console.error('on save:',await admin.locator('dialog').innerText(),read().c.date,await admin.locator('#date').inputValue())
+    throw e
+   }
    assert.equal(await handbook.locator('output').innerText(),'0 / 5 확인')
    assert(await chapters.nth(1).locator('.guideText').isVisible())
    console.log('PASS: handbook in seven admin tabs only, six keyboard disclosures, no data changes from checklist, state on sync and reload, practice guard, date reset, responsive widths')
    assert.deepEqual(errors,[])
+   console.log('PASS: public short order link, protected role links, order preview label, old links, copy, reload, invalid fragments')
    console.log('PASS: four distinct paths, protected screens, aliases, refresh, tab titles, all link copies, isolated Pages link, wrong hash, legacy server, CORS POST & redirect, admin link copy, lost reply recovery, no duplicates, guest separation, all four roles, direct RPC, classroom delivery')
  }finally{await browser.close();[website,api,output].forEach(close)}
 })().catch(e=>{console.error(e,errors);process.exitCode=1})

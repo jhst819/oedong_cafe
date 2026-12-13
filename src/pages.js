@@ -1,6 +1,6 @@
-// Pages only. The shared URL fragment is never sent to GitHub. Pin its
-// SHA-256 digest before sending any guest identifier, PIN or access token.
-const classDigest='c44056c7cb02a11fbb0f238ecb56865dbff5ce47747d07349d4fe5ecc5f9edf8'
+// Public guest endpoint for the order page. Never take the server address
+// from a query parameter or fragment. Protected roles still require server login.
+const orderDeployment='AKfycbyuFH-6DDXl9RzCu2sJz8h12DQVok1U6zHxXnSLMWoxPiAJMGhy0fwdz2u2vB8EDkujzw'
 const classBase='https://jhst819.github.io/oedong_cafe/'
 const schoolPaths=Object.freeze(__SCHOOL_PATHS__)
 const inKakao=/KAKAOTALK/i.test(navigator.userAgent)
@@ -9,7 +9,7 @@ function schoolPath(view='order'){
  return classBase+(schoolPaths[view]?schoolPaths[view]+'/':'')
 }
 function schoolUrl(view='order'){
- return schoolPath(view)+'#c='+deployment
+ return schoolPath(view)+(view==='order'?'':'#c='+deployment)
 }
 function schoolView(u){
  const path=(u.origin+u.pathname).replace(/\/index\.html$/,'/').replace(/\/?$/,'/')
@@ -35,14 +35,17 @@ function schoolId(link){
   const u=new URL(link.trim())
   if(u.username||u.password)return ''
   if(u.origin==='https://script.google.com')return u.pathname.match(/^\/macros\/s\/([\w-]{32,160})\/exec\/?$/)?.[1]||''
-  if(!schoolView(u))return ''
+  const view=schoolView(u)
+  if(!view)return ''
+  if(view==='order'&&!u.hash)return orderDeployment
   return u.hash.match(/^#c=([\w-]{32,160})$/)?.[1]||''
  }catch{return ''}
 }
-async function schoolMatches(value){
- if(!value||!window.crypto?.subtle)return false
- const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
- return Array.from(new Uint8Array(raw),b=>b.toString(16).padStart(2,'0')).join('')===classDigest
+function connectSchool(link){
+ const value=schoolId(link)
+ if(!orderDeployment||value!==orderDeployment)return false
+ deployment=orderDeployment
+ return true
 }
 function linkIntro(view,message=''){
  const screen=view==='order'?'주문 화면':roleMap[view][1]
@@ -56,12 +59,12 @@ function linkIntro(view,message=''){
  <p role="alert" id="schoolError" ${message?'':'hidden'}>${esc(message)}</p>
  <button class="primary full big">${screen} 열기 ${icon('ChevronRight')}</button></form>
  <p class="sm muted center">링크가 없으면 개별학습반에 문의해 주세요.</p></div></section></main>`
- $('#schoolLink').addEventListener('submit',async e=>{
+ $('#schoolLink').addEventListener('submit',e=>{
   e.preventDefault()
-  const value=schoolId($('#schoolAddress').value)
-  if(await schoolMatches(value)){
-   const target=view==='order'?schoolView(new URL($('#schoolAddress').value))||'order':view
-   location.replace(schoolPath(target)+'#c='+value)
+  const link=$('#schoolAddress').value
+  if(connectSchool(link)){
+   const target=view==='order'?schoolView(new URL(link))||'order':view
+   location.replace(schoolUrl(target))
   }else{
    $('#schoolError').textContent='학교에서 받은 링크 전체를 다시 확인해 주세요.'
    $('#schoolError').hidden=false
@@ -88,19 +91,17 @@ function updateHelp(){
  <p>받아 둔 주문 링크 전체를 열어 메뉴 아래에 <b>주문표 연결됨</b>이 보이는지 확인해요. 교내에 공유하기 전에 가상 이름으로 한 잔만 주문해 학생 태블릿에서 확인하고, 교사 관리의 주문 관리에서 취소해 주세요.</p></li>
  </ol></section></main>`
 }
-async function openSchool(view){
+function openSchool(view){
  const u=new URL(location.href)
  if(!location.hash&&u.origin+u.pathname===classBase&&u.searchParams.get('install')==='1')return updateHelp()
  view=schoolView(u)||view
  screenTitle(view)
  if(checkingLink)return
  checkingLink=true
- const value=schoolId(location.href)
- if(!value||!await schoolMatches(value)){
-  linkIntro(view,!window.crypto?.subtle?'Safari 또는 Chrome에서 열어 주세요.':location.hash?'링크가 일치하지 않아요. 받은 링크를 끝까지 복사해 주세요.':'')
+ if(!connectSchool(location.href)){
+  linkIntro(view,location.hash?'링크가 일치하지 않아요. 받은 링크를 끝까지 복사해 주세요.':'')
   return
  }
- deployment=value
  try{
    const prior=JSON.parse(inStore('sessionStorage',baseKey+'pending'))
    if(validGuest_(prior?.id)&&Number.isFinite(prior.time))checkingOrder=prior
@@ -144,9 +145,9 @@ function connectionInfo(){
 }
 function schoolAccess(){
  return `<section class="card stack classLinks"><h2>기기별 바로가기</h2>
- <p class="muted">교직원에게는 주문 링크만 보내 주세요. 링크를 복사하면 교내 연결 정보가 포함돼요. 입장 코드는 따로 관리해요.</p>
+ <p class="muted">교직원에게는 주문 링크만 보내 주세요. 주문 화면은 로그인 없이 열려요. 다른 화면의 입장 코드는 따로 관리해요.</p>
  <div class="linkRows">${Object.keys(roleMap).map(k=>{
-  const [symbol,label]=roleMap[k],slug=schoolPaths[k]||'oedong_cafe'
+  const [symbol,label]=roleMap[k],slug=k==='order'?'oedong_cafe/'+schoolPaths[k]+'/':schoolPaths[k]
   return `<div class="deviceLink">
    <div class="deviceMark">${icon(symbol)}</div>
    <div class="deviceLabel"><b>${label}</b><code>${slug}</code></div>
