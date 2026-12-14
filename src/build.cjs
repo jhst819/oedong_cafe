@@ -8,7 +8,12 @@ if(Object.keys(routes).sort().join(',')!=='admin,board,order,student'||new Set(s
 const app=['app.js','panels.js','guide.js','workflow.js','events.js'].map(get).join('\n')
 const html=shell.replace('__CSS__',()=>get('ui.css')).replace('__ART__',()=>get('assets.json')).replace('__ICONS__',()=>get('icons.json')).replace('__SHARED__',()=>model).replace('__APP__',()=>app)
 const standalone=html.replace('__PAGES__','false').replace('__LINK__','')
+// Use local paths for Pages and inline the same tab icon in the offline demo.
+const readIcon=file=>fs.readFileSync(path.resolve(__dirname,'..',file))
+const favicon=readIcon('favicon.png'),touchIcon=readIcon('apple-touch-icon.png')
+const tabLink=href=>`<link rel="icon" type="image/png" sizes="64x64" href="${href}">`
 const preview=standalone.replace('__DEMO__','true').replace('__INITIAL_VIEW__','order')
+ .replace('</head>',()=>tabLink('data:image/png;base64,'+favicon.toString('base64'))+'\n</head>')
 const install=standalone.replace('__DEMO__','false')
 const pages=html.replace('__PAGES__','true').replace('__DEMO__','false').replace('__INITIAL_VIEW__','order').replace('__LINK__',()=>get('pages.js').replace('__SCHOOL_PATHS__',JSON.stringify(routes)))
 const client='function clientHtml_(){return [\n'+(install.match(/[\s\S]{1,3500}/gu)||[]).map(a=>JSON.stringify(a)).join(',\n')+'\n].join("")}\n'
@@ -18,7 +23,12 @@ new vm.Script(code)
 // The four screen paths and the original root share one script. Keep Google and demo self-contained.
 const bundle=pages.split('<script>')[1].split('</script>')[0].trim()+'\n'
 const rev=source=>require('node:crypto').createHash('sha256').update(source).digest('hex').slice(0,12)
-const entry=prefix=>shell.replace('<style>__CSS__</style>',()=>`<link rel="stylesheet" href="${prefix}src/ui.css?v=${rev(get('ui.css'))}">\n<style>${get('pages.css')}</style>`)
+const entry=prefix=>shell.replace('<style>__CSS__</style>',()=>[
+ tabLink(`${prefix}favicon.png?v=${rev(favicon)}`),
+ `<link rel="apple-touch-icon" sizes="180x180" href="${prefix}apple-touch-icon.png?v=${rev(touchIcon)}">`,
+ `<link rel="stylesheet" href="${prefix}src/ui.css?v=${rev(get('ui.css'))}">`,
+ `<style>${get('pages.css')}</style>`
+].join('\n'))
  .replace(/<script>[\s\S]*?<\/script>/,()=>`<script src="${prefix}cafe.js?v=${rev(bundle)}"></script>`)
 const orderPage=entry('../').replace('<title>외동 카페</title>',[
  '<title>교직원 주문 · 외동 카페</title>',

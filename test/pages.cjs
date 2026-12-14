@@ -52,6 +52,9 @@ const website=http.createServer((req,res)=>{
  }
  if(req.url.includes('favicon.ico')){res.writeHead(204);res.end();return}
  const here=new URL(req.url,'http://localhost').pathname
+ if(['/oedong_cafe/favicon.png','/oedong_cafe/apple-touch-icon.png'].includes(here)){
+   res.writeHead(200,{'Content-Type':'image/png'});res.end(fs.readFileSync(path.resolve(__dirname,'..',path.basename(here))));return
+ }
  if(here==='/oedong_cafe/cafe.js'){
    res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});res.end(pageScript);return
  }
@@ -89,6 +92,15 @@ const website=http.createServer((req,res)=>{
     return p
    }
    const noOverflow=p=>p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)
+   async function checkIcons(p){
+    for(const [rel,file,size] of [['icon','favicon.png',64],['apple-touch-icon','apple-touch-icon.png',180]]){
+     const result=await p.locator('head link[rel="'+rel+'"]').evaluate(async link=>{
+      const img=new Image();img.src=link.href;await img.decode()
+      return [link.href.split('?')[0],link.sizes.value,img.naturalWidth,img.naturalHeight]
+     })
+     assert.deepEqual(result,[base+file,size+'x'+size,size,size])
+    }
+   }
    const guide=await open(base+'?install=1',1120)
    await guide.context().grantPermissions(['clipboard-read','clipboard-write'])
    await guide.bringToFront();await tap(guide,'copycode');await see(guide,'복사했어요.')
@@ -105,6 +117,7 @@ const website=http.createServer((req,res)=>{
    const shortBase=base+slugs.order+'/'
    const shortBare=await open(shortBase+'#c=invalid',360)
    await shortBare.waitForSelector('#schoolAddress')
+   await checkIcons(shortBare)
    assert.equal(await shortBare.locator('meta[property="og:title"]').getAttribute('content'),'외동 카페 · 교직원 음료 주문')
    assert((await shortBare.title()).startsWith(labels.order));await shortBare.close()
    for(const badLink of [shortBase+'#invalid',shortBase+'#c='+uid()]){
@@ -115,6 +128,7 @@ const website=http.createServer((req,res)=>{
     if(role==='order')continue
     const short=base+slug+'/'
     const bare=await open(short,375)
+    await checkIcons(bare)
     await see(bare,labels[role]+' 연결하기');assert(await noOverflow(bare))
     await bare.fill('#schoolAddress',url());await bare.click('#schoolLink button')
     await bare.waitForSelector('#pin')
@@ -128,6 +142,7 @@ const website=http.createServer((req,res)=>{
    }
    assert.equal(requests,0)
    const home=await open(base,1366)
+   await checkIcons(home)
    const choices=home.getByRole('navigation',{name:'사용할 화면을 선택해 주세요'})
    const linkFor=k=>choices.getByRole('link',{name:new RegExp('^'+labels[k])})
    await choices.waitFor()
