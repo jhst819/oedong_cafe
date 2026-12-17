@@ -62,7 +62,7 @@ const website=http.createServer((req,res)=>{
    res.writeHead(200,{'Content-Type':'text/css; charset=utf-8'});res.end(fs.readFileSync(path.resolve(__dirname,'../src/ui.css')));return
  }
  const dir=['',...Object.values(slugs).map(x=>x+'/')].find(s=>['/oedong_cafe/'+s,'/oedong_cafe/'+s+'index.html'].includes(here))
- if(dir===undefined){errors.push('unexpected path');res.writeHead(404);res.end();return}
+ if(dir===undefined){errors.push('unexpected path '+here);res.writeHead(404);res.end();return}
  res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(fs.readFileSync(path.resolve(__dirname,'..',dir,'index.html')))
 })
 ;(async()=>{
@@ -300,6 +300,7 @@ const website=http.createServer((req,res)=>{
    const clickStep=name=>student.getByRole('button',{name,exact:true}).click()
    await clickStep('주문 확인');await clickStep('만들기 완료')
    await clickStep('배달 출발');await clickStep('배달 완료');await see(student,'확인할 주문이 없어요')
+   await student.waitForFunction(()=>document.querySelector('#saveState')?.innerText.includes('저장 완료'))
    await tap(board,'refresh');await see(board,'완료한 주문 1건')
    await tap(root,'refresh');await see(root,'배달 완료')
    const direct=call({role:'admin',action:'login',data:{code:codes().admin}})

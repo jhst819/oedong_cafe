@@ -67,7 +67,7 @@ function sessionKey(){return baseKey+role}
 function saveView(v){role=v;token=inStore('sessionStorage',sessionKey())||'';s=null;fetching++;view='menu';studentTab='make';admTab='open';unfold=false;adminDraft=null;dirty=false;lastDate='';recDate='';busy=false}
 async function call(action='sync',data={},opts={}){
  const read=action==='sync'
- if(busy||(!DEMO&&role!=='order'&&!token&&action!=='login'))return false
+  if(busy||pendingWrites.length||(!DEMO&&role!=='order'&&!token&&action!=='login'))return false
  const job=++fetching, current=role
  if(action==='order'&&PAGES)rememberOrder(data)
  let clicked=document.activeElement
@@ -89,6 +89,15 @@ async function call(action='sync',data={},opts={}){
      dismiss();cart=[];checkout.id=id();toast('영업 설정이 바뀌어 메뉴를 다시 골라야 해요.')
    }
    s=next
+   restoreWrites()
+   // Older deployments have no concept of a verified retrospective handoff.
+   if(role==='admin'&&!s.batchVersion&&!s.training&&s.orders.some(o=>o.times.after)){
+    const today=s.history.find(h=>h.date===s.c.date)
+    if(today){
+     const {made,after,makeSecs,deliverSecs,breakdown}=summarize_({orders:s.orders})
+     Object.assign(today,{made,after,makeSecs,deliverSecs,breakdown})
+    }
+   }
    if(!opts.quiet&&!(read&&role==='admin'&&dirty))render()
    return true
   }catch(e){
@@ -115,12 +124,12 @@ function enter(r){
  if(!rolesAllowed().includes(r))return
  if(PAGES)syncSchoolAddress(r)
  if(!DEMO&&role!=='order'&&role!==r)putStore('sessionStorage',sessionKey(),'')
- dismiss();netError('');saveView(r);window.scrollTo(0,0)
+ resetWriter();dismiss();netError('');saveView(r);window.scrollTo(0,0)
  if(!DEMO&&role!=='order'&&!token){loginScreen();return}
  app.innerHTML=header()+`<main class="container center">주문 정보를 불러오고 있어요…</main>`
  call()
 }
-function lockScreen(){dismiss();token='';s=null;putStore('sessionStorage',sessionKey(),'');loginScreen()}
+function lockScreen(){resetWriter();dismiss();token='';s=null;putStore('sessionStorage',sessionKey(),'');loginScreen()}
 function loginScreen(){
  app.innerHTML=header()+`<main class="container"><div class="card gate">${mascot(1)}<h2 class="center">${roleMap[role][1]}</h2><p class="center muted sp mb">교사가 관리하는 ‘외동_시작’ 시트에서<br>이 화면의 입장 코드를 확인하세요.</p><form id="login" class="stack"><input type="password" id="pin" maxlength="32" autocomplete="off" required placeholder="입장 코드" aria-label="입장 코드"><button class="primary">입장하기</button></form></div></main>`
 }
@@ -128,7 +137,7 @@ function header(){
  const customer=role==='order',count=qty_(cart),display=role==='board'&&s
  return `<header class="top"><div class="container topbar">${btn('role:order',logo(),'logo','aria-label="외동 카페 주문 홈"')}
  ${display?boardHeading():customer?`<nav class="nav">${btn('home','메뉴 주문',view==='menu'?'selected':'')}${btn('mine','내 주문',view==='mine'?'selected':'')}</nav>`:`<strong class="row gap role-title">${icon(roleMap[role][0])}${roleMap[role][1]}</strong>`}
- <div class="tools">${display?syncBtn()+(document.fullscreenEnabled?ib('fullscreen','Maximize','전체 화면'):''):''}${DEMO&&!display?'<span class="demo-label">이 기기에서 체험 중</span>':''}
+ <div class="tools">${display?btn('boardMenu',icon(boardMenu?'ListOrdered':'Coffee')+'<span>'+(boardMenu?'주문별':'메뉴별')+'</span>','switch viewMenu','aria-label="'+(boardMenu?'주문별 보기':'메뉴별 보기')+'"')+syncBtn()+(document.fullscreenEnabled?ib('fullscreen','Maximize','전체 화면'):''):''}${DEMO&&!display?'<span class="demo-label">이 기기에서 체험 중</span>':''}
  ${customer?btn('cart',icon('ShoppingBag')+`<span class="count">${count}</span>`,'cartbtn','aria-label="장바구니 '+count+'잔"'):(!DEMO&&token?ib('lock','LockKeyhole','화면 잠그기'):'')}
  ${btn('roles',icon('LayoutGrid')+'<span>화면 전환</span>'+icon('ChevronDown'),'switch','aria-label="화면 전환"')}</div></div></header>`
 }
@@ -143,6 +152,7 @@ function render(){
  const guideFocus=guide?.contains(document.activeElement)?document.activeElement:null
  app.innerHTML=header()+(s.training&&!['order','board'].includes(role)?'<div class="practice">연습 모드 · 실제 주문과 따로 관리해요.</div>':'')+`<main class="container ${role==='board'?'boards':role}">`+(role==='order'?(view==='menu'?menu():mine()):role==='student'?student():role==='board'?board():admin())+'</main>'
  if(role==='admin')mountAdminGuide(guide,guideFocus)
+ if(role==='student'&&festivalOn())preventDoubleHandoff()
 }
 function scene(){
  return `<div class="scene" aria-hidden="true"><svg class="squiggle" viewBox="0 0 540 230" preserveAspectRatio="none" fill="none">
@@ -211,7 +221,7 @@ function suggestions(){const query=keyPlace_(checkout.place);return config().pla
 function itemList(o,photo=true){
  return `<div class="items stack">${o.items.map(it=>{const m=config().menu.find(m=>m.id===it.id);return `<div class="itrow">${photo&&m?`<img alt="" src="${drinkPic(m,it.temp)}">`:''}<div class="grow"><div class="wrap gap"><span class="temp ${it.temp}">${temp(it.temp)}</span><b>${esc(it.name)}</b> <span class="qty">${it.qty}잔</span></div><small class="${it.cup}">${cups[it.cup]}${it.price?' · '+cash(it.price*it.qty):''}</small>${it.note?`<span class="request">${icon('MessageSquareText')} ${esc(it.note)}</span>`:''}</div></div>`}).join('')}</div>`
 }
-function pill(o){return `<span class="pill ${o.stage}">${o.stage==='done'?(o.method==='delivery'?'배달 완료':'픽업 완료'):stages[o.stage]}</span>`}
+function pill(o){return `<span class="pill ${o.stage}">${o.times.after&&role==='admin'?'사후 완료':o.stage==='done'?(o.method==='delivery'?'배달 완료':'픽업 완료'):stages[o.stage]}</span>`}
 function mine(){
  return `<div class="narrow stack"><div class="between screen-head"><h1>내 주문</h1>${btn('refresh',icon('RefreshCw')+'새로고침','secondary btnsmall')}</div>
  ${s.orders.length?s.orders.slice().reverse().map(o=>{

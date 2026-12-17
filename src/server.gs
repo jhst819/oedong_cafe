@@ -46,8 +46,8 @@ function doPost(e){
    const input=JSON.parse(p.contents)
    if(!input||input.api!=='oedong.1'||!input.request)return fail('페이지를 새로 열어 주세요.')
    r=input.request
-   const allowed={order:['sync','order'],board:['sync','login'],student:['sync','login','advance','miss','reorder'],
-    admin:['sync','login','advance','miss','undo','cancel','reorder','training','practice','clear','roomPractice','notes','settings','codes']}
+   const allowed={order:['sync','order'],board:['sync','login'],student:['sync','login','advance','miss','reorder','batch'],
+    admin:['sync','login','advance','miss','undo','cancel','reorder','training','practice','clear','roomPractice','notes','settings','codes','batch']}
    if(!['order','board','student','admin'].includes(r.role)||!allowed[r.role].includes(r.action))
      return fail('이 화면에서는 할 수 없는 작업이에요.')
    if(!validGuest_(r.guest)||!r.data||typeof r.data!=='object'||Array.isArray(r.data)||
@@ -82,17 +82,38 @@ function upsert_(sheet,column,key,row){
  if(target>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),100)
  sheet.getRange(target,1,1,row.length).setNumberFormat('@').setValues([row.map(rawCell_)])
 }
-function logDay_(book,d,r){
- const p=r.data||{},date=r.action==='notes'?p.date:d.c.date,day=d.days[date]
- if(!day||['practice','roomPractice','clear','training','reorder'].includes(r.action)||(d.training&&p.id))return
- const o=p.id&&day.orders.find(x=>x.id===p.id)
- if(o){
-   let t=o.times,h=n=>n?iso_(n).replace('T',' '):''
+function logOrders_(sheet,date,orders,resetNotes){
+ if(sheet.getLastColumn()<15)sheet.getRange(1,15,1,1).setValues([['수령 시점']])
+ const last=sheet.getLastRow(),positions=new Map()
+ if(last>1)sheet.getRange(2,14,last-1,1).getValues().forEach(([key],i)=>positions.set(key,i+2))
+ let end=last
+ const records=orders.map(o=>{
+   const t=o.times,h=n=>n?iso_(n).replace('T',' '):''
    const detail=o.items.map(x=>[x.name,x.temp==='hot'?'따뜻하게':'차게',({own:'개인컵',shared:'다회용컵',single:'일회용컵'})[x.cup],x.qty+'잔',x.note].filter(Boolean).join(' / ')).join('\n')
-   const orderSheet=book.getSheetByName('외동_주문')
-   if(orderSheet.getLastColumn()<15)orderSheet.getRange(1,15,1,1).setValues([['수령 시점']])
-   upsert_(orderSheet,14,o.id,[date,o.no,o.name,o.method==='pickup'?'픽업':'배달',o.place,detail,({new:'접수',making:'제조 중',ready:'배달 준비',pickup:'픽업 대기',out:'배달 중',hold:'미전달',done:'전달 완료',cancel:'취소'})[o.stage],h(t.new),h(t.making),h(t.ready||t.pickup),h(t.out),h(t.done),o.items.reduce((a,b)=>a+b.price*b.qty,0),o.id,o.slot?o.period+'교시 '+(o.slot==='now'?'중':'끝날 무렵'):''])
+   const status=t.after?'사후 완료':({new:'접수',making:'제조 중',ready:'배달 준비',pickup:'픽업 대기',out:'배달 중',hold:'미전달',done:'전달 완료',cancel:'취소'})[o.stage]
+   const row=[date,o.no,o.name,o.method==='pickup'?'픽업':'배달',o.place,detail,status,h(t.new),h(t.making),h(t.ready||t.pickup),h(t.out),t.after?'사후 정리':h(t.done),o.items.reduce((a,b)=>a+b.price*b.qty,0),o.id,o.slot?o.period+'교시 '+(o.slot==='now'?'중':'끝날 무렵'):'']
+   return {at:positions.get(o.id)||++end,row:row.map(rawCell_),note:t.after?h(t.after)+' (한국 시간) 교사 확인 후 사후 정리. 실제 전달 시각 미기록.':''}
+ }).sort((a,b)=>a.at-b.at)
+ const max=sheet.getMaxRows()
+ if(end>max)sheet.insertRowsAfter(max,end-max)
+ // Write adjacent tickets in one operation without overwriting unselected rows.
+ for(let i=0;i<records.length;){
+  let j=i+1
+  while(j<records.length&&records[j].at===records[j-1].at+1)j++
+  const part=records.slice(i,j)
+  sheet.getRange(part[0].at,1,part.length,15).setNumberFormat('@').setValues(part.map(x=>x.row))
+  if(resetNotes||part.some(x=>x.note)){
+   const range=sheet.getRange(part[0].at,12,part.length,1)
+   if(range.setNotes)range.setNotes(part.map(x=>[x.note]))
+  }
+  i=j
  }
+}
+function logDay_(book,d,r,changed){
+ const p=r.data||{},date=r.action==='notes'?p.date:d.c.date,day=d.days[date]
+ if(!day||['practice','roomPractice','clear','training','reorder'].includes(r.action)||(d.training&&(p.id||changed)))return
+ const ids=new Set(changed||(p.id?[p.id]:[])),orders=day.orders.filter(x=>ids.has(x.id))
+ if(orders.length)logOrders_(book.getSheetByName('외동_주문'),date,orders,r.action==='undo'||(r.action==='batch'&&p.ops.some(op=>op.kind==='undoAfter')))
  let m=summarize_(day)
  upsert_(book.getSheetByName('외동_활동'),1,date,[date,day.from||'',day.to||'',day.period||'',m.count,m.n,m.made,m.del,m.pick,m.left,m.shared,m.own,m.single,m.makeSecs==null?'':m.makeSecs,m.deliverSecs==null?'':m.deliverSecs,m.people,m.memo,Object.keys(m.breakdown).map(k=>k+' '+m.breakdown[k].made+'/'+m.breakdown[k].total).join('\n')])
 }
@@ -132,9 +153,11 @@ function rpc(r){
   }
   const d=readData_(book)
   if(!polling&&r.action!=='codes'){
-   change_(d,r,role,Date.now())
-   writeData_(book,d);prop.setProperty('version',String(d.ver))
-   try{logDay_(book,d,r);SpreadsheetApp.flush()}catch(err){console.warn('요약 시트 업데이트 실패',err.message);prop.setProperty('warn','1')}
+   const changed=change_(d,r,role,Date.now())
+   if(!changed||changed.length){
+    writeData_(book,d);prop.setProperty('version',String(d.ver))
+    try{logDay_(book,d,r,changed);SpreadsheetApp.flush()}catch(err){console.warn('요약 시트 업데이트 실패',err.message);prop.setProperty('warn','1')}
+   }
   }
   const res=snapshot_(d,r,role,Date.now());res.token=token
   if(role==='admin')res.warning=prop.getProperty('warn')==='1'

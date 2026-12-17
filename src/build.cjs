@@ -5,7 +5,7 @@ const shell=get('shell.html'),model=get('shared.js')
 const routes=JSON.parse(get('routes.json')),slugs=Object.values(routes)
 if(Object.keys(routes).sort().join(',')!=='admin,board,order,student'||new Set(slugs).size!==4||
    !slugs.every(x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{1,47}$/.test(x)&&!['src','test'].includes(x)&&(!Object.hasOwn(routes,x)||routes[x]===x)))throw Error('Invalid or duplicate screen paths')
-const app=['app.js','panels.js','guide.js','workflow.js','events.js'].map(get).join('\n')
+const app=['app.js','panels.js','guide.js','workflow.js','festival.js','save-queue.js','events.js'].map(get).join('\n')
 const html=shell.replace('__CSS__',()=>get('ui.css')).replace('__ART__',()=>get('assets.json')).replace('__ICONS__',()=>get('icons.json')).replace('__SHARED__',()=>model).replace('__APP__',()=>app)
 const standalone=html.replace('__PAGES__','false').replace('__LINK__','')
 // Use local paths for Pages and inline the same tab icon in the offline demo.
@@ -24,8 +24,8 @@ new vm.Script(code)
 const bundle=pages.split('<script>')[1].split('</script>')[0].trim()+'\n'
 const rev=source=>require('node:crypto').createHash('sha256').update(source).digest('hex').slice(0,12)
 const entry=prefix=>shell.replace('<style>__CSS__</style>',()=>[
- tabLink(`${prefix}favicon.png?v=${rev(favicon)}`),
- `<link rel="apple-touch-icon" sizes="180x180" href="${prefix}apple-touch-icon.png?v=${rev(touchIcon)}">`,
+ tabLink(`/oedong_cafe/favicon.png?v=${rev(favicon)}`),
+ `<link rel="apple-touch-icon" sizes="180x180" href="/oedong_cafe/apple-touch-icon.png?v=${rev(touchIcon)}">`,
  `<link rel="stylesheet" href="${prefix}src/ui.css?v=${rev(get('ui.css'))}">`,
  `<style>${get('pages.css')}</style>`
 ].join('\n'))

@@ -61,6 +61,11 @@ async function act(full){
  const [a,k,l]=full.split(':'),i=Number(k)
  if(a==='close'){dismiss();return}
  if(busy)return
+ if(festivalActions.includes(a))return handleFestival(a,k,l)
+ if(pendingWrites.length&&['role','adjust','saveQueue','refresh'].includes(a)){
+  if(!writing)scheduleWrites(0)
+  return toast('저장을 마친 뒤에 다시 눌러 주세요.')
+ }
  if(a==='copycode'&&(DEMO||PAGES&&$('#copyState')))return copyInstall()
  if(PAGES&&a==='copySchool')return copySchool(k)
  if(PAGES&&a==='verifyOrder')return call('sync',{},{full:true})
@@ -114,29 +119,31 @@ async function act(full){
  if(a==='work'){studentTab=k;render();window.scrollTo(0,0);return}
  if(a==='fold'){unfold=!unfold;render();if(unfold)document.querySelector('.fold').scrollIntoView({block:'nearest'});return}
  if(a==='fullscreen'){if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();return}
- if(['cancel','undo','step','miss','yesCancel','yesUndo'].includes(a)){
-   const o=s.orders.find(o=>o.id===k)
+ if(['cancel','undo','step','miss','made','hand','yesCancel','yesUndo'].includes(a)){
+   const current=s.orders.find(o=>o.id===k),o=current&&{...current}
    if(!o||o.rev!==Number(l)){dismiss();toast('주문 상태가 바뀌었어요. 다시 확인해 주세요.');return}
    if(a==='cancel'||a==='undo')return ask(no(o)+'번 주문',a==='cancel'?'이 주문을 취소할까요?':'바로 이전 상태로 되돌릴까요?',(a==='cancel'?'yesCancel:':'yesUndo:')+k+':'+l,a==='cancel'?'취소 확정':'되돌리기')
-   let key={step:'advance',miss:'miss',yesCancel:'cancel',yesUndo:'undo'}[a]
-   if(await call(key,{date:config().date,id:k,rev:o.rev,practice:s.training},{quiet:true})){
+   let key={made:'made',hand:'hand',step:'advance',miss:'miss',yesCancel:'cancel',yesUndo:'undo'}[a]
+   if(role==='student'?queueMove(key,[o]):await call(key,{date:config().date,id:k,rev:o.rev,practice:s.training},{quiet:true})){
      dismiss()
      let changed=s.orders.find(x=>x.id===k)
      const group=changed.stage==='ready'?forTicket(changed):null
      const preparing=group&&group.prepared<group.total
-     if(role==='student'&&o.stage==='making')studentTab=preparing?'make':o.method==='delivery'?'delivery':'pick'
+     if(role==='student'&&!festivalOn()&&o.stage==='making')studentTab=preparing?'make':o.method==='delivery'?'delivery':'pick'
+   if(role==='student'&&festivalOn()&&['ready','pickup'].includes(changed.stage)&&!listAt('make').length)studentTab=changed.stage==='ready'?'delivery':'pick'
+   if(role==='student'&&key==='hand')guardHandoffUntil=performance.now()+350
      if(role==='student'&&changed.stage==='done'&&!listAt(studentTab).length)studentTab=listAt('delivery').length?'delivery':listAt('pick').length?'pick':'make'
      render()
      if(preparing&&role==='student'){
        $('.workQueue .ticket')?.scrollIntoView({block:'nearest'})
        toast(group.place+' · '+group.prepared+'/'+group.total+'잔 준비했어요.');return
      }
-     if(role==='student'&&changed.stage==='done')window.scrollTo(0,0)
-     if(role==='student'&&['making','ready','pickup'].includes(changed.stage)){
+     if(role==='student'&&!festivalOn()&&changed.stage==='done')window.scrollTo(0,0)
+     if(role==='student'&&!festivalOn()&&['making','ready','pickup'].includes(changed.stage)){
        const target=[...document.querySelectorAll('.ticket')].find(el=>el.querySelector('[data-act^="step:'+k+':"]'))
        if(target)target.scrollIntoView({block:'nearest'})
      }
-     toast(no(o)+'번 · '+(changed.stage==='done'?'전달했어요!':stages[changed.stage]))
+     if(role!=='student'||!festivalOn())toast(no(o)+'번 · '+(changed.stage==='done'?'전달했어요!':stages[changed.stage]))
    }return
  }
  if(a==='adm'){admTab=k;discard();render();window.scrollTo(0,0);return}
@@ -190,13 +197,18 @@ document.addEventListener('input',e=>{
  if(t.id==='request'&&draft)draft.note=t.value
  if(t.id==='who')checkout.name=t.value
  if(t.id==='place'){checkout.place=t.value;$('#places').innerHTML=suggestions()}
- if(role==='admin'&&!t.closest('#adminGuide')&&t.id!=='pin'&&!['sampleMenu','sampleMethod','sampleTemp','sampleQty','samplePlace','sampleSlot','historyDate'].includes(t.id)){
+ if(role==='admin'&&!t.closest('#adminGuide,#batchRows')&&t.id!=='pin'&&!['sampleMenu','sampleMethod','sampleTemp','sampleQty','samplePlace','sampleSlot','historyDate'].includes(t.id)){
    markDirty()
    if(t.id==='period')$('#ownPreview').innerHTML=ownNotice().replace(config().period+'교시',esc(t.value)+'교시')
  }
 })
 document.addEventListener('change',e=>{
  const t=e.target
+ if(t.id==='sessionMode')$('#eventPrefs').hidden=t.value!=='event'
+ if(t.closest('#batchRows')&&batchDialog){
+  if(t.checked)batchDialog.selected.add(t.value);else batchDialog.selected.delete(t.value)
+  countChoices();return
+ }
  if(t.type==='file')return photoUpload(t)
  if(t.id==='date'&&t.value){
    for(let k of ['start','end']){let inp=$('#'+k);if(inp.value.slice(0,10)===adminDraft.date)inp.value=t.value+inp.value.slice(10)}
@@ -216,7 +228,7 @@ panel.addEventListener('cancel',e=>{if(busy)e.preventDefault()})
 panel.addEventListener('close',()=>{if(panel.contains(toastEl))document.body.appendChild(toastEl)})
 window.addEventListener('storage',e=>{if(DEMO&&e.key===demoKey&&!busy)call('sync',{}, {full:true})})
 async function poll(){
- if(!document.hidden&&!busy&&s&&(role!=='admin'||(!dirty&&['open','orders'].includes(admTab)&&!panel.open&&!document.activeElement?.matches('input,select,textarea'))))await call()
+ if(!document.hidden&&!busy&&!pendingWrites.length&&s&&(role!=='admin'||(!dirty&&['open','orders'].includes(admTab)&&!panel.open&&!document.activeElement?.matches('input,select,textarea'))))await call()
  setTimeout(poll,role==='order'?(view==='mine'?8500:18000):5500)
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&s&&!busy&&!dirty)call()})

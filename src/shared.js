@@ -41,7 +41,7 @@ function checkConfig_(p){
  const headline=txt_(p.headline==null?base.headline:p.headline,36,true)
  const message=String(p.message==null?base.message:p.message).replace(/\r\n?/g,'\n').trim()
  ok_(message.length<=180,'배너 안내 문구는 180자 이내로 작성해 주세요.')
- return {headline,message,askTime:p.askTime!==false,trip:int_(p.trip==null?3:p.trip,1,99),date,start,end,period:int_(p.period,1,20),mode:p.mode,gate:p.gate,service:p.service,each:int_(p.each,1,999),daily:int_(p.daily,1,999),queue:int_(p.queue,1,999),cup:!!p.cup,free:!!p.free,disposable:!!p.disposable,menu,places}
+  return {headline,message,festival:p.festival===true,autoAccept:p.autoAccept!==false,askTime:p.askTime!==false,trip:int_(p.trip==null?3:p.trip,1,99),date,start,end,period:int_(p.period,1,20),mode:p.mode,gate:p.gate,service:p.service,each:int_(p.each,1,999),daily:int_(p.daily,1,999),queue:int_(p.queue,1,999),cup:!!p.cup,free:!!p.free,disposable:!!p.disposable,menu,places}
 }
 function qty_(items){return items.reduce((a,it)=>a+it.qty,0)}
 function used_(orders){let n=0,q=0,by={};for(const o of orders){
@@ -71,15 +71,79 @@ function process_(o,action,now){
  if(action==='cancel'){ok_(!['done','cancel'].includes(o.stage),'진행 중인 주문만 취소할 수 있어요.');stage='cancel'}
  ok_(stage,'이미 처리한 주문이에요.')
  o.undo.push({stage:o.stage,times:cp_(o.times)})
- o.stage=stage;o.times[stage]=now;o.rev++
+  o.stage=stage;o.times[stage]=now;o.rev++
+}
+// The tablet uses the same rules for its pending display as the server uses under the write lock.
+function batchMoves_(day,c,training,p,role,now,preview){
+ const teacher=role==='admin'
+ ok_(teacher||role==='student','변경 권한이 없어요.')
+ ok_(p.date===c.date&&p.practice===training,'수업일이나 연습 모드가 바뀌었어요. 확인이 필요해요.')
+ ok_(Array.isArray(p.ops)&&p.ops.length>0&&p.ops.length<=80,'처리할 작업을 확인해 주세요.')
+ const lookup=new Map(day.orders.map(o=>[o.id,o])),changed=new Map(),ops=new Set()
+ let entries=0
+ for(const op of p.ops){
+  ok_(op&&validGuest_(op.key)&&!ops.has(op.key),'작업 번호가 올바르지 않아요.');ops.add(op.key)
+  const kind=op.kind,targets=op.targets
+  ok_(Array.isArray(targets)&&targets.length>0&&(entries+=targets.length)<=1200,'선택한 수량을 확인해 주세요.')
+  const selected=new Set()
+  const rows=targets.map(t=>{
+   ok_(t&&validGuest_(t.id)&&!selected.has(t.id),'중복된 주문이 있어요.');selected.add(t.id)
+   const orig=lookup.get(t.id)
+   ok_(orig,'주문 목록이 바뀌었어요. 다시 확인해 주세요.')
+   const row=changed.get(t.id)||{...orig,times:{...orig.times},undo:preview?[]:(orig.undo||[]).slice()}
+   return row
+  })
+  // A reply can get lost. Never advance an order twice when the same write is retried.
+  if(rows.every(o=>o.lastOp===op.key))continue
+  ok_(rows.every((o,i)=>o.rev===targets[i].rev&&o.stage===targets[i].stage),'주문 상태가 바뀌었어요. 최신 주문을 확인해 주세요.')
+  if(kind==='after'||kind==='undoAfter'){
+   ok_(teacher&&!training,'교사 관리에서 실제 주문만 정리할 수 있어요.')
+   ok_(rows.every(o=>kind==='after'?!['done','cancel'].includes(o.stage):o.stage==='done'&&o.times.after&&o.undo.length),'정리할 주문을 다시 선택해 주세요.')
+  }else if(kind==='depart'||kind==='arrive'){
+   const first=rows[0]
+   ok_(rows.every(o=>o.method==='delivery'&&o.stage===(kind==='depart'?'ready':'out')&&
+    keyPlace_(o.place)===keyPlace_(first.place)&&o.period===first.period&&o.slot===first.slot),'같은 장소와 수령 시점의 배달만 선택해 주세요.')
+   ok_(rows.reduce((n,o)=>n+qty_(o.items),0)<=c.trip,'한 번에 배달할 수 있는 잔 수를 확인해 주세요.')
+  }else if(kind==='made'||kind==='hand'){
+   ok_(c.festival&&rows.every(o=>(o.stage==='making'||(c.autoAccept!==false&&o.stage==='new'))&&
+     (kind==='made'||o.method==='pickup')),'행사 모드와 주문 단계를 다시 확인해 주세요.')
+  }else if(kind==='collect'){
+   ok_(rows.every(o=>o.stage==='pickup'&&o.method==='pickup'),'픽업 대기 주문만 선택해 주세요.')
+  }else ok_((kind==='advance'||kind==='miss')&&rows.length===1,'처리할 단계를 확인해 주세요.')
+  for(const o of rows){
+   if(['after','made','hand'].includes(kind)){
+    o.undo.push({stage:o.stage,times:cp_(o.times)})
+    if(kind==='after'){
+     // "done" is the time of recording. Unknown production and handoff times stay unknown.
+     o.stage='done';o.times.after=now;o.times.done=now
+    }else{
+     const ready=o.method==='pickup'?'pickup':'ready'
+     o.stage=kind==='hand'?'done':ready
+     o.times[ready]=now
+     if(kind==='hand')o.times.done=now
+    }
+    o.rev++
+   }else process_(o,kind==='undoAfter'?'undo':kind==='miss'?'miss':'advance',now)
+   if(kind==='depart')o.tripKey=op.key
+   if(o.stage!=='out')delete o.tripKey
+   o.lastOp=op.key
+   changed.set(o.id,o)
+  }
+ }
+ for(const [key,o] of changed){
+  if(preview)delete o.undo
+  Object.assign(lookup.get(key),o)
+ }
+ if(day.manual)day.manual=day.manual.filter(k=>!changed.has(k)||changed.get(k).stage==='new')
+ return Array.from(changed.keys())
 }
 function summarize_(day){
  let rows=day.orders.filter(o=>o.stage!=='cancel'),n=0,own=0,shared=0,made=0,pick=0,del=0,mTime=[],dTime=[],breakdown={}
  rows.forEach(o=>{
    if(o.stage==='done'){if(o.method==='delivery')del++;else pick++}
-   const doneMake=o.times.ready||o.times.pickup
-   if(doneMake&&o.times.making)mTime.push(doneMake-o.times.making)
-   if(o.times.done&&o.times.out)dTime.push(o.times.done-o.times.out)
+   const doneMake=o.times.ready||o.times.pickup||o.times.after
+   if(!o.times.after&&doneMake&&o.times.making)mTime.push(doneMake-o.times.making)
+   if(!o.times.after&&o.times.done&&o.times.out)dTime.push(o.times.done-o.times.out)
    o.items.forEach(it=>{
      n+=it.qty;if(it.cup==='own')own+=it.qty;if(it.cup==='shared')shared+=it.qty;if(doneMake)made+=it.qty
      const k=it.name+(it.temp==='hot'?' · 따뜻하게':' · 차게')
@@ -88,7 +152,7 @@ function summarize_(day){
    })
  })
  const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length/1000):null
- return {n,count:rows.length,own,shared,single:n-own-shared,made,pick,del,left:rows.length-pick-del,makeSecs:avg(mTime),deliverSecs:avg(dTime),breakdown,people:day.people,memo:day.memo,opened:day.opened,closed:day.closed}
+ return {n,count:rows.length,own,shared,single:n-own-shared,made,pick,del,left:rows.length-pick-del,after:rows.filter(o=>o.times.after).length,makeSecs:avg(mTime),deliverSecs:avg(dTime),breakdown,people:day.people,memo:day.memo,opened:day.opened,closed:day.closed}
 }
 function validGuest_(v){return typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)}
 function take_(d,day,p,now,practice){
@@ -132,6 +196,11 @@ function change_(d,r,role,now){
  if(!d.training)d.days[d.c.date]=day
  if(a==='order'){
    ok_(!d.training,'지금은 연습 중이에요.');take_(d,day,p,now,false)
+ }else if(a==='batch'){
+   const ids=batchMoves_(day,d.c,d.training,p,role,now,false)
+   if(!ids.length)return []
+   d.ver++
+   return ids
  }else if(a==='reorder'){
    ok_(staff,'제조 순서를 바꿀 권한이 없어요.')
    ok_(p.ver===d.ver&&p.date===d.c.date&&p.practice===d.training,'주문이 바뀌었어요. 순서 조정을 다시 열어 주세요.')
@@ -143,7 +212,7 @@ function change_(d,r,role,now){
    ok_(d.training===p.practice&&p.date===d.c.date,'수업 화면이 바뀌었어요. 새로 확인해 주세요.')
    let o=day.orders.find(x=>x.id===p.id)
    ok_(o&&o.rev===p.rev,'다른 화면에서 이미 처리했어요. 현황을 다시 확인해 주세요.')
-   process_(o,a,now)
+   process_(o,a,now);delete o.lastOp
    if(day.manual&&o.stage!=='new')day.manual=day.manual.filter(id=>id!==o.id)
  }else{
    ok_(teacher,'교사용 화면에서 변경해 주세요.')
@@ -179,8 +248,8 @@ function change_(d,r,role,now){
 function snapshot_(d,r,role,now){
  const c=Object.assign(bannerDefaults_(),cp_(d.c)),day=active_(d)
  for(const m of c.menu)delete m.en
- const out={now,ver:d.ver,cv:d.cv,c,training:d.training,orders:[],used:used_(day.orders)}
- const safe=o=>{let x=cp_(o);delete x.guest;delete x.undo;return x}
+ const out={now,ver:d.ver,cv:d.cv,c,training:d.training,orders:[],used:used_(day.orders),batchVersion:1}
+ const safe=o=>{let x=cp_(o);delete x.guest;delete x.undo;if(role==='order'||role==='board')delete x.lastOp;return x}
  if(role==='order'){
    c.places=c.places.slice().sort((a,b)=>(d.freq['p:'+keyPlace_(b)]||0)-(d.freq['p:'+keyPlace_(a)]||0))
    let actual=d.days[c.date]||day_();out.used=used_(actual.orders)

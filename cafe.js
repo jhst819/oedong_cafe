@@ -44,7 +44,7 @@ function checkConfig_(p){
  const headline=txt_(p.headline==null?base.headline:p.headline,36,true)
  const message=String(p.message==null?base.message:p.message).replace(/\r\n?/g,'\n').trim()
  ok_(message.length<=180,'배너 안내 문구는 180자 이내로 작성해 주세요.')
- return {headline,message,askTime:p.askTime!==false,trip:int_(p.trip==null?3:p.trip,1,99),date,start,end,period:int_(p.period,1,20),mode:p.mode,gate:p.gate,service:p.service,each:int_(p.each,1,999),daily:int_(p.daily,1,999),queue:int_(p.queue,1,999),cup:!!p.cup,free:!!p.free,disposable:!!p.disposable,menu,places}
+  return {headline,message,festival:p.festival===true,autoAccept:p.autoAccept!==false,askTime:p.askTime!==false,trip:int_(p.trip==null?3:p.trip,1,99),date,start,end,period:int_(p.period,1,20),mode:p.mode,gate:p.gate,service:p.service,each:int_(p.each,1,999),daily:int_(p.daily,1,999),queue:int_(p.queue,1,999),cup:!!p.cup,free:!!p.free,disposable:!!p.disposable,menu,places}
 }
 function qty_(items){return items.reduce((a,it)=>a+it.qty,0)}
 function used_(orders){let n=0,q=0,by={};for(const o of orders){
@@ -74,15 +74,79 @@ function process_(o,action,now){
  if(action==='cancel'){ok_(!['done','cancel'].includes(o.stage),'진행 중인 주문만 취소할 수 있어요.');stage='cancel'}
  ok_(stage,'이미 처리한 주문이에요.')
  o.undo.push({stage:o.stage,times:cp_(o.times)})
- o.stage=stage;o.times[stage]=now;o.rev++
+  o.stage=stage;o.times[stage]=now;o.rev++
+}
+// The tablet uses the same rules for its pending display as the server uses under the write lock.
+function batchMoves_(day,c,training,p,role,now,preview){
+ const teacher=role==='admin'
+ ok_(teacher||role==='student','변경 권한이 없어요.')
+ ok_(p.date===c.date&&p.practice===training,'수업일이나 연습 모드가 바뀌었어요. 확인이 필요해요.')
+ ok_(Array.isArray(p.ops)&&p.ops.length>0&&p.ops.length<=80,'처리할 작업을 확인해 주세요.')
+ const lookup=new Map(day.orders.map(o=>[o.id,o])),changed=new Map(),ops=new Set()
+ let entries=0
+ for(const op of p.ops){
+  ok_(op&&validGuest_(op.key)&&!ops.has(op.key),'작업 번호가 올바르지 않아요.');ops.add(op.key)
+  const kind=op.kind,targets=op.targets
+  ok_(Array.isArray(targets)&&targets.length>0&&(entries+=targets.length)<=1200,'선택한 수량을 확인해 주세요.')
+  const selected=new Set()
+  const rows=targets.map(t=>{
+   ok_(t&&validGuest_(t.id)&&!selected.has(t.id),'중복된 주문이 있어요.');selected.add(t.id)
+   const orig=lookup.get(t.id)
+   ok_(orig,'주문 목록이 바뀌었어요. 다시 확인해 주세요.')
+   const row=changed.get(t.id)||{...orig,times:{...orig.times},undo:preview?[]:(orig.undo||[]).slice()}
+   return row
+  })
+  // A reply can get lost. Never advance an order twice when the same write is retried.
+  if(rows.every(o=>o.lastOp===op.key))continue
+  ok_(rows.every((o,i)=>o.rev===targets[i].rev&&o.stage===targets[i].stage),'주문 상태가 바뀌었어요. 최신 주문을 확인해 주세요.')
+  if(kind==='after'||kind==='undoAfter'){
+   ok_(teacher&&!training,'교사 관리에서 실제 주문만 정리할 수 있어요.')
+   ok_(rows.every(o=>kind==='after'?!['done','cancel'].includes(o.stage):o.stage==='done'&&o.times.after&&o.undo.length),'정리할 주문을 다시 선택해 주세요.')
+  }else if(kind==='depart'||kind==='arrive'){
+   const first=rows[0]
+   ok_(rows.every(o=>o.method==='delivery'&&o.stage===(kind==='depart'?'ready':'out')&&
+    keyPlace_(o.place)===keyPlace_(first.place)&&o.period===first.period&&o.slot===first.slot),'같은 장소와 수령 시점의 배달만 선택해 주세요.')
+   ok_(rows.reduce((n,o)=>n+qty_(o.items),0)<=c.trip,'한 번에 배달할 수 있는 잔 수를 확인해 주세요.')
+  }else if(kind==='made'||kind==='hand'){
+   ok_(c.festival&&rows.every(o=>(o.stage==='making'||(c.autoAccept!==false&&o.stage==='new'))&&
+     (kind==='made'||o.method==='pickup')),'행사 모드와 주문 단계를 다시 확인해 주세요.')
+  }else if(kind==='collect'){
+   ok_(rows.every(o=>o.stage==='pickup'&&o.method==='pickup'),'픽업 대기 주문만 선택해 주세요.')
+  }else ok_((kind==='advance'||kind==='miss')&&rows.length===1,'처리할 단계를 확인해 주세요.')
+  for(const o of rows){
+   if(['after','made','hand'].includes(kind)){
+    o.undo.push({stage:o.stage,times:cp_(o.times)})
+    if(kind==='after'){
+     // "done" is the time of recording. Unknown production and handoff times stay unknown.
+     o.stage='done';o.times.after=now;o.times.done=now
+    }else{
+     const ready=o.method==='pickup'?'pickup':'ready'
+     o.stage=kind==='hand'?'done':ready
+     o.times[ready]=now
+     if(kind==='hand')o.times.done=now
+    }
+    o.rev++
+   }else process_(o,kind==='undoAfter'?'undo':kind==='miss'?'miss':'advance',now)
+   if(kind==='depart')o.tripKey=op.key
+   if(o.stage!=='out')delete o.tripKey
+   o.lastOp=op.key
+   changed.set(o.id,o)
+  }
+ }
+ for(const [key,o] of changed){
+  if(preview)delete o.undo
+  Object.assign(lookup.get(key),o)
+ }
+ if(day.manual)day.manual=day.manual.filter(k=>!changed.has(k)||changed.get(k).stage==='new')
+ return Array.from(changed.keys())
 }
 function summarize_(day){
  let rows=day.orders.filter(o=>o.stage!=='cancel'),n=0,own=0,shared=0,made=0,pick=0,del=0,mTime=[],dTime=[],breakdown={}
  rows.forEach(o=>{
    if(o.stage==='done'){if(o.method==='delivery')del++;else pick++}
-   const doneMake=o.times.ready||o.times.pickup
-   if(doneMake&&o.times.making)mTime.push(doneMake-o.times.making)
-   if(o.times.done&&o.times.out)dTime.push(o.times.done-o.times.out)
+   const doneMake=o.times.ready||o.times.pickup||o.times.after
+   if(!o.times.after&&doneMake&&o.times.making)mTime.push(doneMake-o.times.making)
+   if(!o.times.after&&o.times.done&&o.times.out)dTime.push(o.times.done-o.times.out)
    o.items.forEach(it=>{
      n+=it.qty;if(it.cup==='own')own+=it.qty;if(it.cup==='shared')shared+=it.qty;if(doneMake)made+=it.qty
      const k=it.name+(it.temp==='hot'?' · 따뜻하게':' · 차게')
@@ -91,7 +155,7 @@ function summarize_(day){
    })
  })
  const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length/1000):null
- return {n,count:rows.length,own,shared,single:n-own-shared,made,pick,del,left:rows.length-pick-del,makeSecs:avg(mTime),deliverSecs:avg(dTime),breakdown,people:day.people,memo:day.memo,opened:day.opened,closed:day.closed}
+ return {n,count:rows.length,own,shared,single:n-own-shared,made,pick,del,left:rows.length-pick-del,after:rows.filter(o=>o.times.after).length,makeSecs:avg(mTime),deliverSecs:avg(dTime),breakdown,people:day.people,memo:day.memo,opened:day.opened,closed:day.closed}
 }
 function validGuest_(v){return typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)}
 function take_(d,day,p,now,practice){
@@ -135,6 +199,11 @@ function change_(d,r,role,now){
  if(!d.training)d.days[d.c.date]=day
  if(a==='order'){
    ok_(!d.training,'지금은 연습 중이에요.');take_(d,day,p,now,false)
+ }else if(a==='batch'){
+   const ids=batchMoves_(day,d.c,d.training,p,role,now,false)
+   if(!ids.length)return []
+   d.ver++
+   return ids
  }else if(a==='reorder'){
    ok_(staff,'제조 순서를 바꿀 권한이 없어요.')
    ok_(p.ver===d.ver&&p.date===d.c.date&&p.practice===d.training,'주문이 바뀌었어요. 순서 조정을 다시 열어 주세요.')
@@ -146,7 +215,7 @@ function change_(d,r,role,now){
    ok_(d.training===p.practice&&p.date===d.c.date,'수업 화면이 바뀌었어요. 새로 확인해 주세요.')
    let o=day.orders.find(x=>x.id===p.id)
    ok_(o&&o.rev===p.rev,'다른 화면에서 이미 처리했어요. 현황을 다시 확인해 주세요.')
-   process_(o,a,now)
+   process_(o,a,now);delete o.lastOp
    if(day.manual&&o.stage!=='new')day.manual=day.manual.filter(id=>id!==o.id)
  }else{
    ok_(teacher,'교사용 화면에서 변경해 주세요.')
@@ -182,8 +251,8 @@ function change_(d,r,role,now){
 function snapshot_(d,r,role,now){
  const c=Object.assign(bannerDefaults_(),cp_(d.c)),day=active_(d)
  for(const m of c.menu)delete m.en
- const out={now,ver:d.ver,cv:d.cv,c,training:d.training,orders:[],used:used_(day.orders)}
- const safe=o=>{let x=cp_(o);delete x.guest;delete x.undo;return x}
+ const out={now,ver:d.ver,cv:d.cv,c,training:d.training,orders:[],used:used_(day.orders),batchVersion:1}
+ const safe=o=>{let x=cp_(o);delete x.guest;delete x.undo;if(role==='order'||role==='board')delete x.lastOp;return x}
  if(role==='order'){
    c.places=c.places.slice().sort((a,b)=>(d.freq['p:'+keyPlace_(b)]||0)-(d.freq['p:'+keyPlace_(a)]||0))
    let actual=d.days[c.date]||day_();out.used=used_(actual.orders)
@@ -489,7 +558,7 @@ function sessionKey(){return baseKey+role}
 function saveView(v){role=v;token=inStore('sessionStorage',sessionKey())||'';s=null;fetching++;view='menu';studentTab='make';admTab='open';unfold=false;adminDraft=null;dirty=false;lastDate='';recDate='';busy=false}
 async function call(action='sync',data={},opts={}){
  const read=action==='sync'
- if(busy||(!DEMO&&role!=='order'&&!token&&action!=='login'))return false
+  if(busy||pendingWrites.length||(!DEMO&&role!=='order'&&!token&&action!=='login'))return false
  const job=++fetching, current=role
  if(action==='order'&&PAGES)rememberOrder(data)
  let clicked=document.activeElement
@@ -511,6 +580,15 @@ async function call(action='sync',data={},opts={}){
      dismiss();cart=[];checkout.id=id();toast('영업 설정이 바뀌어 메뉴를 다시 골라야 해요.')
    }
    s=next
+   restoreWrites()
+   // Older deployments have no concept of a verified retrospective handoff.
+   if(role==='admin'&&!s.batchVersion&&!s.training&&s.orders.some(o=>o.times.after)){
+    const today=s.history.find(h=>h.date===s.c.date)
+    if(today){
+     const {made,after,makeSecs,deliverSecs,breakdown}=summarize_({orders:s.orders})
+     Object.assign(today,{made,after,makeSecs,deliverSecs,breakdown})
+    }
+   }
    if(!opts.quiet&&!(read&&role==='admin'&&dirty))render()
    return true
   }catch(e){
@@ -537,12 +615,12 @@ function enter(r){
  if(!rolesAllowed().includes(r))return
  if(PAGES)syncSchoolAddress(r)
  if(!DEMO&&role!=='order'&&role!==r)putStore('sessionStorage',sessionKey(),'')
- dismiss();netError('');saveView(r);window.scrollTo(0,0)
+ resetWriter();dismiss();netError('');saveView(r);window.scrollTo(0,0)
  if(!DEMO&&role!=='order'&&!token){loginScreen();return}
  app.innerHTML=header()+`<main class="container center">주문 정보를 불러오고 있어요…</main>`
  call()
 }
-function lockScreen(){dismiss();token='';s=null;putStore('sessionStorage',sessionKey(),'');loginScreen()}
+function lockScreen(){resetWriter();dismiss();token='';s=null;putStore('sessionStorage',sessionKey(),'');loginScreen()}
 function loginScreen(){
  app.innerHTML=header()+`<main class="container"><div class="card gate">${mascot(1)}<h2 class="center">${roleMap[role][1]}</h2><p class="center muted sp mb">교사가 관리하는 ‘외동_시작’ 시트에서<br>이 화면의 입장 코드를 확인하세요.</p><form id="login" class="stack"><input type="password" id="pin" maxlength="32" autocomplete="off" required placeholder="입장 코드" aria-label="입장 코드"><button class="primary">입장하기</button></form></div></main>`
 }
@@ -550,7 +628,7 @@ function header(){
  const customer=role==='order',count=qty_(cart),display=role==='board'&&s
  return `<header class="top"><div class="container topbar">${btn('role:order',logo(),'logo','aria-label="외동 카페 주문 홈"')}
  ${display?boardHeading():customer?`<nav class="nav">${btn('home','메뉴 주문',view==='menu'?'selected':'')}${btn('mine','내 주문',view==='mine'?'selected':'')}</nav>`:`<strong class="row gap role-title">${icon(roleMap[role][0])}${roleMap[role][1]}</strong>`}
- <div class="tools">${display?syncBtn()+(document.fullscreenEnabled?ib('fullscreen','Maximize','전체 화면'):''):''}${DEMO&&!display?'<span class="demo-label">이 기기에서 체험 중</span>':''}
+ <div class="tools">${display?btn('boardMenu',icon(boardMenu?'ListOrdered':'Coffee')+'<span>'+(boardMenu?'주문별':'메뉴별')+'</span>','switch viewMenu','aria-label="'+(boardMenu?'주문별 보기':'메뉴별 보기')+'"')+syncBtn()+(document.fullscreenEnabled?ib('fullscreen','Maximize','전체 화면'):''):''}${DEMO&&!display?'<span class="demo-label">이 기기에서 체험 중</span>':''}
  ${customer?btn('cart',icon('ShoppingBag')+`<span class="count">${count}</span>`,'cartbtn','aria-label="장바구니 '+count+'잔"'):(!DEMO&&token?ib('lock','LockKeyhole','화면 잠그기'):'')}
  ${btn('roles',icon('LayoutGrid')+'<span>화면 전환</span>'+icon('ChevronDown'),'switch','aria-label="화면 전환"')}</div></div></header>`
 }
@@ -565,6 +643,7 @@ function render(){
  const guideFocus=guide?.contains(document.activeElement)?document.activeElement:null
  app.innerHTML=header()+(s.training&&!['order','board'].includes(role)?'<div class="practice">연습 모드 · 실제 주문과 따로 관리해요.</div>':'')+`<main class="container ${role==='board'?'boards':role}">`+(role==='order'?(view==='menu'?menu():mine()):role==='student'?student():role==='board'?board():admin())+'</main>'
  if(role==='admin')mountAdminGuide(guide,guideFocus)
+ if(role==='student'&&festivalOn())preventDoubleHandoff()
 }
 function scene(){
  return `<div class="scene" aria-hidden="true"><svg class="squiggle" viewBox="0 0 540 230" preserveAspectRatio="none" fill="none">
@@ -633,7 +712,7 @@ function suggestions(){const query=keyPlace_(checkout.place);return config().pla
 function itemList(o,photo=true){
  return `<div class="items stack">${o.items.map(it=>{const m=config().menu.find(m=>m.id===it.id);return `<div class="itrow">${photo&&m?`<img alt="" src="${drinkPic(m,it.temp)}">`:''}<div class="grow"><div class="wrap gap"><span class="temp ${it.temp}">${temp(it.temp)}</span><b>${esc(it.name)}</b> <span class="qty">${it.qty}잔</span></div><small class="${it.cup}">${cups[it.cup]}${it.price?' · '+cash(it.price*it.qty):''}</small>${it.note?`<span class="request">${icon('MessageSquareText')} ${esc(it.note)}</span>`:''}</div></div>`}).join('')}</div>`
 }
-function pill(o){return `<span class="pill ${o.stage}">${o.stage==='done'?(o.method==='delivery'?'배달 완료':'픽업 완료'):stages[o.stage]}</span>`}
+function pill(o){return `<span class="pill ${o.stage}">${o.times.after&&role==='admin'?'사후 완료':o.stage==='done'?(o.method==='delivery'?'배달 완료':'픽업 완료'):stages[o.stage]}</span>`}
 function mine(){
  return `<div class="narrow stack"><div class="between screen-head"><h1>내 주문</h1>${btn('refresh',icon('RefreshCw')+'새로고침','secondary btnsmall')}</div>
  ${s.orders.length?s.orders.slice().reverse().map(o=>{
@@ -653,11 +732,12 @@ const syncBtn=()=>btn('refresh',icon('RefreshCw')+'새로고침','secondary btns
 function student(){
  const names={make:'주문 확인',delivery:'배달',pick:'픽업',complete:'완료'}
  let arr=listAt(studentTab);if(studentTab==='complete')arr.reverse()
- return title('오늘 할 일',kDate(config().date)+' · '+config().period+'교시 · '+service(),(studentTab==='make'?adjustButton():'')+syncBtn())+
+ return title(festivalOn()?'행사 모드':'오늘 할 일',kDate(config().date)+' · '+config().period+'교시 · '+service(),'<div id="saveState">'+writeStatus()+'</div>'+(studentTab==='make'?adjustButton():'')+syncBtn())+
  `<div class="worktabs tabs">${Object.keys(stageGroups).map((k,i)=>btn('work:'+k,icon(['Coffee','Bike','ShoppingBag','CircleCheck'][i])+names[k]+' <b>'+listAt(k).length+'</b>','tab'+(studentTab===k?' on':''))).join('')}</div>`+
- (arr.length?`<div class="tickets ${studentTab==='make'?'workQueue':''}">${arr.map(ticket).join('')}</div>`:empty(({make:'확인할 주문이 없어요.',delivery:'배달할 음료가 없어요.',pick:'픽업을 기다리는 음료가 없어요.',complete:'아직 완료한 주문이 없어요.'})[studentTab],studentTab==='make'&&listAt('delivery').length?'배달 탭을 눌러 주세요.':studentTab==='make'&&listAt('pick').length?'픽업 탭을 눌러 주세요.':'','',studentTab==='make'?0:1))
+ batchTools(arr)+(arr.length?`<div class="tickets ${studentTab==='make'?'workQueue':''}">${arr.map(ticket).join('')}</div>`:empty(({make:'확인할 주문이 없어요.',delivery:'배달할 음료가 없어요.',pick:'픽업을 기다리는 음료가 없어요.',complete:'아직 완료한 주문이 없어요.'})[studentTab],studentTab==='make'&&listAt('delivery').length?'배달 탭을 눌러 주세요.':studentTab==='make'&&listAt('pick').length?'픽업 탭을 눌러 주세요.':'','',studentTab==='make'?0:1))
 }
 function ticket(o,index){
+ if(festivalOn()&&studentTab==='make')return quickTicket(o,index)
  const st=o.stage,dl=o.method==='delivery',dest=dl?o.place:'개별학습반 픽업'
  const labels={new:'주문 확인',making:'만들기 완료',ready:'배달 출발',out:'배달 완료',hold:'다시 배달 출발',pickup:'전달 완료'}
  const guide={new:'메뉴와 잔 수를 확인해요.',making:'주문한 음료를 모두 만들어요.',ready:'음료와 장소를 확인하고 출발해요.',out:'전달하고 교실로 돌아온 뒤 눌러요.',hold:'선생님이 계실 때 다시 배달해요.',pickup:'이름을 확인하고 음료를 건네요.'}
@@ -672,7 +752,7 @@ function ticket(o,index){
  ${timeBadge(o)}</div>
  ${itemList(o)}<div class="ticketActions stack">${pending(o)?`<p class="callout ${big?'green':''}">${guide[st]}</p>
  ${wait?btn('work:make',icon('Coffee')+'다음 음료 확인','primary mainact full')+btn('step:'+key,'이 주문만 먼저 출발','link'):btn('step:'+key,icon(({new:'ClipboardCheck',making:'CupSoda',ready:'Bike',out:'CircleCheck',hold:'Bike',pickup:'CircleCheck'})[st])+labels[st],'primary mainact full '+(big?'readyBtn':''))}
- ${st==='out'?btn('miss:'+key,'선생님이 자리에 안 계세요','secondary'):''}`:`<small>${stamp(o.times.done)}에 전달했어요.</small>`}</div></article>`
+ ${st==='out'?btn('miss:'+key,'선생님이 자리에 안 계세요','secondary'):''}`:`<small>${o.times.after?'교사가 사후 정리했어요.':stamp(o.times.done)+'에 전달했어요.'}</small>`}</div></article>`
 }
 function boardRows(arr,ordered=false){
  return `<div class="card"><div class="tableRow thead"><span>${ordered?'순서':'번호'}</span><span>선생님</span><span>메뉴와 요청사항</span><span>배달 장소 / 픽업</span><span>진행 상황</span></div>
@@ -680,7 +760,7 @@ function boardRows(arr,ordered=false){
 }
 function boardHeading(){
  const all=s.orders.filter(pending)
- return `<div class="boardHeading"><h1>오늘 만들어야 할 음료</h1>
+ return `<div class="boardHeading"><h1>${boardMenu?'메뉴별 제조 현황':'오늘 만들어야 할 음료'}</h1>
  <div class="boardMeta">${s.training?'<strong class="rehearsal">연습 모드</strong>':DEMO?'<strong class="rehearsal">체험판</strong>':''}<span>${config().date} · ${config().period}교시</span><b>남은 주문 ${all.length}건 · ${sumCups(all)}잔</b></div></div>`
 }
 function board(){
@@ -689,7 +769,7 @@ function board(){
  const stats=[['주문 대기',count('new')],['만드는 중',count('making')],['배달 준비',count('ready')],['배달 중',count('out')]]
  if(count('hold'))stats.push(['미전달',count('hold')])
  stats.push(['픽업 대기',count('pickup')],['전달 완료',done.length])
- return tiles(stats.map(([k,v])=>[k,v+'건']))+activeBoard(all)+
+ return (boardMenu?menuBoard():tiles(stats.map(([k,v])=>[k,v+'건']))+activeBoard(all))+
  btn('fold',`<span>${icon('CircleCheck')} 완료한 주문 ${done.length}건</span><span>${unfold?'접기':'펼치기'} ${icon(unfold?'ChevronUp':'ChevronDown')}</span>`,'secondary fold','aria-expanded="'+unfold+'"')+
  (unfold?(done.length?boardRows(done):empty('아직 완료한 주문이 없어요.')):'')
 }
@@ -710,6 +790,7 @@ function adminOpen(){
  const c=adminDraft
  return `<div class="admincols"><form id="settings" class="stack">
  <div class="card stack"><h3>수업 운영</h3><div class="fields">
+  ${eventSettings(c)}
  ${field('date','수업일',c.date,'date','required')+numberField('period','배달·픽업 교시',c.period,1,20)}
  ${selectField('mode','주문 접수 방식',c.mode,[['reserve','예약 주문'],['live','실시간 주문']])}
  ${selectField('service','수령 방법',c.service,[['both','배달 + 픽업'],['delivery','배달만'],['pickup','픽업만']])}
@@ -752,7 +833,7 @@ function adminPlaces(){return `<div class="card stack"><h2>배달받을 장소</
  <div class="fields">${adminDraft.places.map((p,i)=>`<div class="row gap"><input aria-label="장소 ${i+1}" maxlength="40" id="loc${i}" value="${esc(p)}">${ib('delPlace:'+i,'X','장소 삭제')}</div>`).join('')}</div>
  ${btn('newPlace',icon('Plus')+'장소 추가','secondary')+saveBar('장소 저장')}</div>`}
 function adminOrders(){
- return `<div class="stack"><div class="between"><h2>${config().date} 주문</h2><div class="actions">${adjustButton()}<span>${s.training?'연습':s.used.n+'잔'}</span></div></div>
+ return `<div class="stack"><div class="between"><h2>${config().date} 주문</h2><div class="actions">${adjustButton()}<span>${s.training?'연습':s.used.n+'잔'}</span></div></div>${staffTools()}
  ${s.orders.length?[...plan().make,...plan().delivery,...listAt('pick'),...s.orders.filter(o=>!pending(o))].map(o=>`<section class="card stack"><div class="between wrap"><h3>${no(o)}번 · ${esc(o.name)} · ${esc(o.place||'픽업')} ${timeBadge(o)}</h3>${pill(o)}</div>${itemList(o,false)}<div class="wrap"><span class="muted grow">${stamp(o.times.new)} 접수</span>
  ${o.stage!=='new'?btn('undo:'+o.id+':'+o.rev,icon('Undo2')+'한 단계 되돌리기','secondary btnsmall'):''}
  ${pending(o)?btn('cancel:'+o.id+':'+o.rev,'주문 취소','danger btnsmall'):''}</div></section>`).join(''):empty('받은 주문이 없어요.')}</div>`
@@ -784,7 +865,7 @@ function adminHistory(){
  <div class="admincols"><div class="card stack"><div class="between"><h3>메뉴별 수량</h3><small>제조 / 주문</small></div>
  ${Object.entries(h.breakdown).map(([k,v])=>`<div class="between"><span>${esc(k)}</span><b>${v.made} / ${v.total}잔</b></div>`).join('')||'<small>주문이 없습니다.</small>'}
  <div class="line"></div><b>다회용컵 ${h.shared}잔 · 개인컵 ${h.own}잔 · 일회용컵 ${h.single}잔</b><p>평균 제조 시간 ${secs(h.makeSecs)}<br>평균 배달 시간 ${secs(h.deliverSecs)}</p>
- <small>주문별로 제조 시작부터 완료까지, 배달은 마지막 출발부터 돌아와서 완료를 누른 시점까지 계산해요.</small></div>
+  <small>사후 완료 ${h.after||0}건 · 사후 정리와 시작 시각이 없는 제조 건은 평균 시간에서 제외해요.</small></div>
  <div class="card stack"><h3>교사 관찰 기록</h3>${field('people','참여 학생 (선택)',h.people,'text','maxlength="100" placeholder="인원 또는 별칭"')}
  <label class="field"><span>수업 메모</span><textarea id="memo" rows="5" maxlength="800" placeholder="예) 주문표를 보고 스스로 컵을 준비함.">${esc(h.memo)}</textarea></label>${btn('notes','기록 저장','primary')}</div></div></div>`
 }
@@ -810,6 +891,7 @@ function collectSettings(){
  let a=adminDraft, val=k=>$('#'+k).value, int=k=>$('#'+k).valueAsNumber, on=k=>$('#'+k).checked
  if(admTab==='open'){
   for(let k of ['gate','mode','service','start','end','date'])a[k]=val(k)
+  if($('#sessionMode')){a.festival=val('sessionMode')==='event';a.autoAccept=on('autoAccept')}
   for(let k of ['period','each','daily','queue'])a[k]=int(k)
   a.headline=val('headline');a.message=val('message');a.askTime=on('askTime');a.trip=int('trip')
   a.cup=on('cup');a.disposable=on('disposable');a.free=val('pricing')==='free'
@@ -858,6 +940,7 @@ function guideTopics(){
   ['Store','주문 접수하기',`<p><b>영업 설정</b>에서 수업일, 배달·픽업 교시, 접수 시간을 정하고 <b>주문 열기</b>를 눌러요. 설정한 시간에만 주문을 받아요.</p>
    <dl><dt>예약 주문</dt><dd>미리 주문을 받고 수업 시간에 한꺼번에 만들어요.</dd>
    <dt>실시간 주문</dt><dd>주문이 들어오는 대로 만들어요.</dd>
+   <dt>행사 모드</dt><dd>영업 설정에서 행사 모드를 고르고 ‘실시간 주문 · 픽업만 선택’을 눌러 저장해요. 하루 최대 잔 수와 대기 한도도 확인해요.</dd>
    <dt>일시 중지</dt><dd>새 주문을 잠시 멈춰요. 다시 받으려면 <b>주문 열기</b>를 눌러요.</dd>
    <dt>주문 마감</dt><dd>접수를 끝내도 이미 받은 주문은 계속 처리할 수 있어요.</dd></dl>`],
   ['Coffee','메뉴 및 수량 관리하기',`<p><b>메뉴·사진</b>에서 메뉴를 추가하고 사진, 가격, 품절 여부를 바꿔요. 가격을 보여 주려면 <b>영업 설정 → 가격 표시</b>에서 ‘메뉴별 가격 표시’를 선택해요.</p>
@@ -865,6 +948,9 @@ function guideTopics(){
    <p>실시간 주문은 제조 대기 잔 수가 한도 아래로 줄면 영업시간 안에 다시 열려요.</p>`],
   ['Bike','주문 및 배달 관리하기',`<ol class="guideSteps" aria-label="학생 태블릿에서 누르는 순서">${['주문 확인','만들기 완료','배달 출발','배달 완료'].map((x,i)=>`<li><span>${i+1}</span>${x}</li>`).join('')}</ol>
    <p>태블릿은 교실에 두고 배달을 다녀온 뒤 <b>배달 완료</b>를 눌러요. 픽업 주문은 음료를 건네고 <b>전달 완료</b>를 눌러요.</p>
+   <p>행사 때 바로 건넨 음료는 <b>만들고 전달 완료</b>를 눌러요. 아직 건네지 않은 음료는 <b>픽업 대기</b>로 보내요. 저장 중에도 다음 주문을 처리하고, 화면을 닫기 전 ‘저장 완료’를 확인해요.</p>
+   <p>여러 주문을 선택해 만들기나 픽업을 처리할 수 있어요. 같은 곳으로 함께 배달하면 출발과 완료를 묶어 눌러요. 전자칠판의 <b>메뉴별</b>에서 남은 잔 수를 확인해요.</p>
+   <p><b>주문 관리 → 미완료 주문 정리</b>에서 실제로 전달한 건만 선택하고 사후 완료를 눌러요. 잘못 처리하면 <b>사후 완료 되돌리기</b>로 복구해요.</p>
    <p>예약 배달에서 수령 시점을 물으면 교시 중에 받을 분이 먼저 떠요. 전자칠판은 장소와 수령 시점이 같은 주문을 묶어 보여 줘요.</p>
    <p><b>주문 관리 → 순서 조정</b>에서 대기 순서를 바꿔요. 단계를 잘못 눌렀다면 <b>한 단계 되돌리기</b>를 눌러요.</p>`],
   ['ClipboardCheck','연습 모드 사용하기',`<p><b>연습 모드 → 연습 모드 켜기</b>를 누르고 연습 주문을 추가해요. 무작위 주문 3건으로도 연습할 수 있어요.</p>
@@ -1111,6 +1197,295 @@ async function saveQueue(){
  }
 }
 
+// Festival mode changes the workflow, independently of opening hours and pickup/delivery.
+let boardMenu=false,batchDialog=null,guardHandoffUntil=0
+function preventDoubleHandoff(){
+ const wait=guardHandoffUntil-performance.now()
+ if(wait<=0)return
+ // A completed card disappears under the student's finger.
+ const buttons=[...document.querySelectorAll('.fastActions button')]
+ buttons.forEach(b=>b.disabled=true)
+ setTimeout(()=>buttons.forEach(b=>b.disabled=false),wait)
+}
+const festivalOn=()=>s.batchVersion&&config().festival===true
+const canMake=o=>o.stage==='making'||(o.stage==='new'&&config().autoAccept!==false)
+const quickPick=o=>o.method==='pickup'&&festivalOn()&&canMake(o)
+function eventSettings(c){
+ if(!s.batchVersion)return '<div class="callout warn">행사 모드와 사후 정리는 구글 앱 스크립트를 새 버전으로 업데이트한 뒤 사용할 수 있어요.</div>'
+ return `<div class="eventSettings">
+ ${selectField('sessionMode','수업 운영 방식',c.festival?'event':'lesson',[['lesson','일반 수업 · 단계별 확인'],['event','행사 모드 · 빠른 처리']])}
+ <div id="eventPrefs" ${c.festival?'':'hidden'}>
+ ${check('autoAccept','주문 확인 단계 자동으로 넘기기',c.autoAccept!==false)}
+ <p>픽업 음료를 바로 건넬 때는 ‘만들고 전달 완료’를 한 번만 눌러요. 먼저 만들어 두면 ‘픽업 대기’로 보내세요.</p>
+ ${btn('eventPreset',icon('ShoppingBag')+'실시간 주문 · 픽업만 선택','secondary btnsmall')}
+ <small>접수 시간과 수량 제한은 그대로 유지돼요.</small></div></div>`
+}
+function quickTicket(o,index){
+ const q=quickPick(o),eligible=canMake(o),key=o.id+':'+o.rev
+ const main=q?btn('hand:'+key,icon('CircleCheck')+'만들고 전달 완료','primary giveNow'):!eligible?btn('step:'+key,icon('ClipboardCheck')+'주문 확인','primary'):btn('made:'+key,icon('CupSoda')+'만들기 완료','primary')
+ return `<article class="ticket fastTicket" data-number="${no(o)}">
+ <div class="fastWho"><div class="row gap wrap"><b class="num">${no(o)}번</b>${index===0?'<strong>지금 만들어요</strong>':''}</div>
+ <h3>${esc(o.name)}</h3><span>${o.method==='pickup'?'직접 픽업':esc(o.place)} · ${volume(o)}잔</span> ${timeBadge(o)}</div>
+ ${itemList(o,index===0)}
+ <div class="fastActions">${main}${q?btn('made:'+key,'만들기 완료 · 픽업 대기','secondary'):''}</div></article>`
+}
+function dispatchTools(){
+ const {ready,out}=plan(),cap=config().trip
+ const groups=ready.filter(t=>t.ready.length>1&&t.prepared<=cap).map(t=>({kind:'depart',rows:t.ready}))
+ const trips=[]
+ for(const o of out){
+  const key=JSON.stringify([o.tripKey||'',o.period,o.slot,keyPlace_(o.place)])
+  let trip=trips.find(t=>t.key===key&&sumCups(t.rows)+volume(o)<=cap)
+  if(!trip){trip={key,kind:'arrive',rows:[]};trips.push(trip)}
+  trip.rows.push(o)
+ }
+ return groups.concat(trips.filter(t=>t.rows.length>1))
+}
+function batchTools(arr){
+ if(!s.batchVersion)return ''
+ let controls=''
+ if(studentTab==='delivery'){
+  controls=dispatchTools().map(({kind,rows})=>btn('pack:'+kind+':'+rows[0].id,icon(kind==='depart'?'Bike':'CircleCheck')+
+   esc(rows[0].place)+' · '+sumCups(rows)+'잔 '+(kind==='depart'?'함께 출발':'함께 배달 완료')+' ('+rows.map(no).join(', ')+')','secondary')).join('')
+ }else if(festivalOn()&&studentTab==='make'&&arr.filter(canMake).length>1){
+  controls=btn('pack:made',icon('ClipboardCheck')+'여러 주문 만들기 완료','secondary')
+ }else if(studentTab==='pick'&&arr.length>1)controls=btn('pack:collect',icon('ShoppingBag')+'여러 건 전달 완료','secondary')
+ return controls?'<div class="groupTools">'+controls+'</div>':''
+}
+function staffTools(){
+ if(s.training)return ''
+ if(!s.batchVersion)return '<div class="callout warn">사후 완료 기능을 사용하려면 구글 앱 스크립트를 업데이트해 주세요.</div>'
+ const remaining=s.orders.filter(pending),after=s.orders.filter(o=>o.times.after)
+ return `<section class="card catchUp">
+ <div><h3>미완료 ${remaining.length}건 · ${sumCups(remaining)}잔</h3>
+ <p>이미 건넨 주문만 선택하세요. 사후 완료 ${after.length}건은 소요 시간 계산에서 제외해요.</p></div>
+ <div class="bar">${remaining.length?btn('pack:after',icon('ClipboardCheck')+'미완료 주문 정리','primary'):''}
+ ${after.length?btn('pack:undoAfter',icon('Undo2')+'사후 완료 되돌리기','secondary'):''}</div></section>`
+}
+const packNames={made:'만들기 완료',collect:'픽업 전달 완료',depart:'함께 배달 출발',arrive:'함께 배달 완료',after:'사후 완료',undoAfter:'사후 완료 되돌리기'}
+function choosePack(kind,first){
+ const admin=kind==='after'||kind==='undoAfter'
+ const trip=kind==='depart'||kind==='arrive'
+ const rows=trip?dispatchTools().find(t=>t.kind===kind&&t.rows[0].id===first)?.rows:
+  kind==='made'?listAt('make').filter(canMake):kind==='collect'?listAt('pick'):
+  s.orders.filter(kind==='after'?pending:o=>o.times.after)
+ if(!rows?.length)return toast('처리할 주문이 없어요.')
+ batchDialog={kind,rows,trip,admin,date:config().date,practice:s.training,selected:new Set(trip?rows.map(o=>o.id):[])}
+ drawChoices()
+}
+function drawChoices(){
+ const {rows,kind,selected,trip,admin,date}=batchDialog
+ const notes={after:'실제로 전달한 주문만 선택하세요. 빠진 시각은 비워 두고 소요 시간 계산에서 제외해요.',undoAfter:'정리 직전의 단계로 되돌릴 주문을 선택하세요.',made:'선택한 주문의 음료를 모두 만들었나요?',depart:'지금 가져가는 음료를 확인하세요.',arrive:'전달하지 못한 주문은 체크를 빼세요. 배달 중 목록에 남아요.',collect:'직접 건넨 주문만 선택하세요.'}
+ showDialog(packNames[kind],`<p class="callout">${esc(date)} · ${notes[kind]}</p>
+ <div class="batchBar">${btn('mark:all','전체 선택','secondary btnsmall')}
+ ${admin&&rows.some(o=>o.method==='delivery')&&rows.some(o=>o.method==='pickup')?btn('mark:pickup','픽업만 선택','secondary btnsmall'):''}
+ ${btn('mark:none','선택 해제','secondary btnsmall')}</div>
+ <div id="batchRows">${rows.map(o=>`<label class="batchChoice">
+ <input type="checkbox" value="${o.id}" ${selected.has(o.id)?'checked':''}>
+ <span><strong>${no(o)}번 · ${esc(o.name)} · ${volume(o)}잔</strong>
+ <small>${esc(o.place||'직접 픽업')} · ${o.times.after?'사후 완료':stages[o.stage]}</small>
+ ${itemList(o,false)}</span></label>`).join('')}</div>`,
+ `<button class="primary full" id="applyPack" type="button" data-act="reviewPack"></button>`)
+ countChoices()
+}
+function countChoices(){
+ const {rows,kind,selected}=batchDialog
+ const picks=rows.filter(o=>selected.has(o.id)),b=$('#applyPack')
+ b.textContent=picks.length?picks.length+'건 · '+sumCups(picks)+'잔 '+packNames[kind]:'주문을 선택하세요'
+ b.disabled=!picks.length
+}
+function reviewPack(){
+ const {rows,kind,selected,admin,date}=batchDialog
+ const chosen=rows.filter(o=>selected.has(o.id))
+ if(!chosen.length)return
+ if(!admin)return commitPack()
+ showDialog(packNames[kind]+' 확인',`<div class="stack"><strong>${date} · ${chosen.length}건 · ${sumCups(chosen)}잔</strong>
+ <p>${kind==='after'?'선택한 주문을 모두 전달했나요? 사후 정리로 표시하고, 제조·배달 평균 시간에서는 제외해요.':'이 주문들을 사후 정리 직전 상태로 돌릴까요?'}</p>
+ <div class="chosenNos">${chosen.map(no).join(' · ')}</div></div>`,btn('editPack','다시 선택','secondary')+btn('commitPack',kind==='after'?'전달 확인 · 사후 완료':'되돌리기','primary'))
+}
+async function commitPack(){
+ const {rows,kind,selected,admin,date,practice}=batchDialog,picks=rows.filter(o=>selected.has(o.id))
+ if(date!==config().date||practice!==s.training||picks.some(o=>!s.orders.some(n=>n.id===o.id&&o.rev===n.rev))){
+  dismiss();return toast('주문이 바뀌었어요. 다시 선택해 주세요.')
+ }
+ if(admin){
+  const ok=await call('batch',batchData([operation(kind,picks)]),{quiet:true})
+  dismiss()
+  if(!ok){await call('sync',{},{full:true});return}
+ }else{
+  queueMove(kind,picks);dismiss()
+  if(kind==='collect'&&!listAt('pick').length)studentTab='make'
+  if(kind==='made'&&!listAt('make').length)studentTab=listAt('delivery').length?'delivery':'pick'
+ }
+ batchDialog=null;render()
+ toast(picks.length+'건 · '+sumCups(picks)+'잔 '+packNames[kind])
+}
+function menuBoard(){
+ const remaining=plan().make,all=s.orders.filter(o=>o.stage!=='cancel')
+ const total=sumCups(all),left=sumCups(remaining),totals={cold:0,hot:0},groups=new Map()
+ for(const o of remaining)for(const item of o.items){
+  if(!groups.has(item.name))groups.set(item.name,{cold:0,hot:0})
+  groups.get(item.name)[item.temp]+=item.qty;totals[item.temp]+=item.qty
+ }
+ const number=n=>n?`<strong>${n}<small>잔</small></strong>`:'<span class="muted">–</span>'
+ return `<section class="menuBoard"><div class="cupStats"><span>전체 <b>${total}잔</b></span><span>제조 완료 <b>${total-left}잔</b></span><span>남은 음료 <b>${left}잔</b></span></div>
+ ${left?`<table><thead><tr><th>지금 만들 음료</th><th>${icon('Snowflake')} 차게</th><th>${icon('Flame')} 따뜻하게</th></tr></thead>
+ <tbody>${[...groups].map(([k,v])=>`<tr><th scope="row">${esc(k)}</th><td>${number(v.cold)}</td><td>${number(v.hot)}</td></tr>`).join('')}</tbody>
+ <tfoot><tr><th>합계</th><td>${number(totals.cold)}</td><td>${number(totals.hot)}</td></tr></tfoot></table>`:empty('지금 만들 음료가 없어요.')}
+ <p>픽업 대기 ${sumCups(listAt('pick'))}잔 · 배달 준비 ${sumCups(s.orders.filter(o=>o.stage==='ready'))}잔</p></section>`
+}
+
+const festivalActions=['pack','mark','reviewPack','editPack','commitPack','retryWrites','reviewWrites','ackWrites','eventPreset','boardMenu']
+async function handleFestival(a,k,l){
+ if(a==='boardMenu'){boardMenu=!boardMenu;render();return}
+ if(a==='eventPreset'){
+  $('#mode').value='live';$('#service').value='pickup';markDirty()
+  toast('실시간 주문과 픽업을 선택했어요. 변경사항을 저장해 주세요.');return
+ }
+ if(a==='retryWrites'){failures=0;writeError='';paintWrites();scheduleWrites(0);return}
+ if(a==='reviewWrites')return showDialog('저장되지 않은 주문',
+  '<p>다른 화면에서 상태가 바뀌었어요. 최신 목록을 보고 해당 주문을 다시 확인하세요.</p><p class="sp">'+esc([...new Set(review)].join(' · '))+'</p>',btn('ackWrites','확인했어요','primary'))
+ if(a==='ackWrites'){review=[];rememberWrites();dismiss();return}
+ if(a==='pack')return choosePack(k,l)
+ if(!batchDialog)return
+ if(a==='mark'){
+  const {rows,selected}=batchDialog
+  selected.clear()
+  rows.filter(o=>k==='all'||o.method===k).forEach(o=>selected.add(o.id))
+  for(const input of panel.querySelectorAll('#batchRows input'))input.checked=selected.has(input.value)
+  return countChoices()
+ }
+ if(a==='reviewPack')return reviewPack()
+ if(a==='commitPack')return commitPack()
+ if(a==='editPack')return drawChoices()
+}
+
+// Only order ids, expected revisions and actions are kept in this tab. No names, notes or codes.
+let writing=false,writeTimer,failures=0,writeError='',review=[],pendingWrites=[],writeScope='',writeGeneration=0
+const queueKey=()=>baseKey+'work.'+(PAGES?deployment:DEMO?'demo':'app')+'.'+role
+const workScope=()=>s.c.date+'|'+Number(s.training)
+const batchData=ops=>({date:s.c.date,practice:s.training,ops})
+const operation=(kind,rows)=>({kind,key:id(),targets:rows.map(({id,stage,rev})=>({id,stage,rev}))})
+const saveCount=()=>pendingWrites.reduce((n,op)=>n+op.targets.length,0)
+function writeStatus(){
+ const n=saveCount()
+ const status=review.length?'주문 확인 필요':writeError?'저장 확인 필요':n?'저장 중 '+n+'건':'저장 완료'
+ return `<div class="writeNotice ${review.length||writeError?'saveAlert':n?'saving':''}" role="status">
+ <span>${icon(review.length||writeError?'Bell':n?'RefreshCw':'CircleCheck')}${status}</span>
+ ${review.length?btn('reviewWrites','변경된 주문 확인','secondary btnsmall'):writeError?btn('retryWrites','다시 저장','secondary btnsmall'):''}</div>`
+}
+function paintWrites(){
+ const bar=$('#saveState')
+ if(bar)bar.innerHTML=writeStatus()
+}
+function rememberWrites(){
+ const state={scope:writeScope,ops:pendingWrites,review}
+ putStore('sessionStorage',queueKey(),pendingWrites.length||review.length?JSON.stringify(state):'')
+ paintWrites()
+}
+function resetWriter(){
+ clearTimeout(writeTimer);writeGeneration++;writing=false;writeError='';writeScope='';failures=0;pendingWrites=[];review=[]
+}
+function showPending(op){
+ batchMoves_(s,s.c,s.training,batchData([op]),role,clock(),true)
+ currentPlan=null
+}
+function restoreWrites(){
+ if(role!=='student'||!s)return
+ if(!writeScope){
+  let saved
+  try{saved=JSON.parse(inStore('sessionStorage',queueKey()))}catch{}
+  if(saved&&Array.isArray(saved.ops)&&Array.isArray(saved.review)){
+   pendingWrites=saved.ops;review=saved.review;writeScope=saved.scope
+  }
+ }
+ const scope=workScope()
+ if(writeScope&&writeScope!==scope){
+  if(pendingWrites.length)review.push('수업일 또는 연습 모드가 바뀌어 이전 작업을 전송하지 않았어요.')
+  pendingWrites=[]
+ }
+ writeScope=scope
+ // After a reload, reconcile acknowledged jobs (including multiple steps on one ticket).
+ const known=new Map(s.orders.map(o=>[o.id,o]))
+ const last=new Map()
+ pendingWrites.forEach((op,i)=>op.targets.forEach(t=>{if(known.get(t.id)?.lastOp===op.key)last.set(t.id,i)}))
+ pendingWrites=pendingWrites.filter((op,i)=>!op.targets.every(t=>last.get(t.id)>=i))
+ pendingWrites=pendingWrites.filter(op=>{
+  try{
+   if(!s.batchVersion&&(!['advance','miss'].includes(op.kind)||op.targets.length!==1))throw Error('앱 업데이트를 확인해 주세요.')
+   showPending(op);return true
+  }catch{
+   const numbers=op.targets.map(t=>known.get(t.id)).filter(Boolean).map(no)
+   review.push(numbers.length?numbers.join(', ')+'번':'변경된 주문')
+   return false
+  }
+ })
+ rememberWrites()
+ if(pendingWrites.length)scheduleWrites(120)
+}
+function scheduleWrites(ms){
+ clearTimeout(writeTimer);writeTimer=setTimeout(sendWrites,ms)
+}
+function queueMove(kind,rows){
+ if(role!=='student'||!s||!rows.length)return false
+ if(pendingWrites.length>=200)throw Error('저장 대기 중인 주문을 먼저 확인해 주세요.')
+ const op=operation(kind,rows)
+ showPending(op)
+ // Invalidate any in-flight poll that predates this tap.
+ fetching++;pendingWrites.push(op);rememberWrites()
+ if(!writing&&pendingWrites.length===1)scheduleWrites(140)
+ return true
+}
+function retryWrites(message){
+ writing=false;failures++;writeError=message
+ if(failures<=5)scheduleWrites(Math.min(15000,900*2**(failures-1)))
+ paintWrites()
+}
+async function sendWrites(){
+ if(writing||!pendingWrites.length||role!=='student'||!s||(!DEMO&&!token))return
+ if(!navigator.onLine&&!DEMO){retryWrites('연결을 기다리고 있어요.');return}
+ writing=true
+ const generation=writeGeneration,ops=[],seen=new Set()
+ // Do not send two dependent steps for a ticket in one request. A whole request can then be retried safely.
+ let count=0
+ for(const op of pendingWrites){
+  if(ops.length>=80||count+op.targets.length>1200||op.targets.some(t=>seen.has(t.id)))break
+  ops.push(op);op.targets.forEach(t=>seen.add(t.id));count+=op.targets.length
+  if(!s.batchVersion)break
+ }
+ const first=ops[0],t=first.targets[0]
+ const request=s.batchVersion?{action:'batch',data:batchData(ops)}:
+  {action:first.kind,data:{date:s.c.date,practice:s.training,id:t.id,rev:t.rev}}
+ try{
+  let next,accepted=true
+  try{
+   next=await transport({...request,role,token,guest,ver:0})
+  }catch(error){
+   if(generation!==writeGeneration)return
+   if(String(error.message).includes('입장 코드')){resetWriter();lockScreen();toast('입장 후 저장을 이어갈게요.');return}
+   if(error.unconfirmed||!navigator.onLine)throw error
+   // A stale revision must never advance the next step. Recheck against the actual orders.
+   next=await transport({action:'sync',data:{},role,token,guest,ver:0})
+   accepted=false
+  }
+  if(generation!==writeGeneration)return
+  if(!next?.orders||!next.c)throw Error('주문표 연결을 확인해 주세요.')
+  if(accepted)pendingWrites.splice(0,ops.length)
+  failures=0;writing=false;writeError='';netError('');offset=next.now-Date.now()
+  const before=pendingWrites.length
+  s=next
+  restoreWrites()
+  if(!accepted&&pendingWrites.length===before&&pendingWrites[0]?.key===first.key){
+   clearTimeout(writeTimer);writeError='저장할 수 없어요.';paintWrites()
+  }
+  render()
+ }catch(error){
+  if(generation===writeGeneration)retryWrites('저장 상태를 확인해 주세요.')
+ }
+}
+window.addEventListener('online',()=>{if(pendingWrites.length){failures=0;scheduleWrites(0)}})
+window.addEventListener('beforeunload',e=>{if(pendingWrites.length){e.preventDefault();e.returnValue=''}})
+
 async function saveAdmin(c){
  try{c=checkConfig_(c)}catch(e){return toast(e.message)}
  if(c.date!==config().date&&s.orders.some(pending)&&!s.training&&!panel.open){
@@ -1174,6 +1549,11 @@ async function act(full){
  const [a,k,l]=full.split(':'),i=Number(k)
  if(a==='close'){dismiss();return}
  if(busy)return
+ if(festivalActions.includes(a))return handleFestival(a,k,l)
+ if(pendingWrites.length&&['role','adjust','saveQueue','refresh'].includes(a)){
+  if(!writing)scheduleWrites(0)
+  return toast('저장을 마친 뒤에 다시 눌러 주세요.')
+ }
  if(a==='copycode'&&(DEMO||PAGES&&$('#copyState')))return copyInstall()
  if(PAGES&&a==='copySchool')return copySchool(k)
  if(PAGES&&a==='verifyOrder')return call('sync',{},{full:true})
@@ -1227,29 +1607,31 @@ async function act(full){
  if(a==='work'){studentTab=k;render();window.scrollTo(0,0);return}
  if(a==='fold'){unfold=!unfold;render();if(unfold)document.querySelector('.fold').scrollIntoView({block:'nearest'});return}
  if(a==='fullscreen'){if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();return}
- if(['cancel','undo','step','miss','yesCancel','yesUndo'].includes(a)){
-   const o=s.orders.find(o=>o.id===k)
+ if(['cancel','undo','step','miss','made','hand','yesCancel','yesUndo'].includes(a)){
+   const current=s.orders.find(o=>o.id===k),o=current&&{...current}
    if(!o||o.rev!==Number(l)){dismiss();toast('주문 상태가 바뀌었어요. 다시 확인해 주세요.');return}
    if(a==='cancel'||a==='undo')return ask(no(o)+'번 주문',a==='cancel'?'이 주문을 취소할까요?':'바로 이전 상태로 되돌릴까요?',(a==='cancel'?'yesCancel:':'yesUndo:')+k+':'+l,a==='cancel'?'취소 확정':'되돌리기')
-   let key={step:'advance',miss:'miss',yesCancel:'cancel',yesUndo:'undo'}[a]
-   if(await call(key,{date:config().date,id:k,rev:o.rev,practice:s.training},{quiet:true})){
+   let key={made:'made',hand:'hand',step:'advance',miss:'miss',yesCancel:'cancel',yesUndo:'undo'}[a]
+   if(role==='student'?queueMove(key,[o]):await call(key,{date:config().date,id:k,rev:o.rev,practice:s.training},{quiet:true})){
      dismiss()
      let changed=s.orders.find(x=>x.id===k)
      const group=changed.stage==='ready'?forTicket(changed):null
      const preparing=group&&group.prepared<group.total
-     if(role==='student'&&o.stage==='making')studentTab=preparing?'make':o.method==='delivery'?'delivery':'pick'
+     if(role==='student'&&!festivalOn()&&o.stage==='making')studentTab=preparing?'make':o.method==='delivery'?'delivery':'pick'
+   if(role==='student'&&festivalOn()&&['ready','pickup'].includes(changed.stage)&&!listAt('make').length)studentTab=changed.stage==='ready'?'delivery':'pick'
+   if(role==='student'&&key==='hand')guardHandoffUntil=performance.now()+350
      if(role==='student'&&changed.stage==='done'&&!listAt(studentTab).length)studentTab=listAt('delivery').length?'delivery':listAt('pick').length?'pick':'make'
      render()
      if(preparing&&role==='student'){
        $('.workQueue .ticket')?.scrollIntoView({block:'nearest'})
        toast(group.place+' · '+group.prepared+'/'+group.total+'잔 준비했어요.');return
      }
-     if(role==='student'&&changed.stage==='done')window.scrollTo(0,0)
-     if(role==='student'&&['making','ready','pickup'].includes(changed.stage)){
+     if(role==='student'&&!festivalOn()&&changed.stage==='done')window.scrollTo(0,0)
+     if(role==='student'&&!festivalOn()&&['making','ready','pickup'].includes(changed.stage)){
        const target=[...document.querySelectorAll('.ticket')].find(el=>el.querySelector('[data-act^="step:'+k+':"]'))
        if(target)target.scrollIntoView({block:'nearest'})
      }
-     toast(no(o)+'번 · '+(changed.stage==='done'?'전달했어요!':stages[changed.stage]))
+     if(role!=='student'||!festivalOn())toast(no(o)+'번 · '+(changed.stage==='done'?'전달했어요!':stages[changed.stage]))
    }return
  }
  if(a==='adm'){admTab=k;discard();render();window.scrollTo(0,0);return}
@@ -1303,13 +1685,18 @@ document.addEventListener('input',e=>{
  if(t.id==='request'&&draft)draft.note=t.value
  if(t.id==='who')checkout.name=t.value
  if(t.id==='place'){checkout.place=t.value;$('#places').innerHTML=suggestions()}
- if(role==='admin'&&!t.closest('#adminGuide')&&t.id!=='pin'&&!['sampleMenu','sampleMethod','sampleTemp','sampleQty','samplePlace','sampleSlot','historyDate'].includes(t.id)){
+ if(role==='admin'&&!t.closest('#adminGuide,#batchRows')&&t.id!=='pin'&&!['sampleMenu','sampleMethod','sampleTemp','sampleQty','samplePlace','sampleSlot','historyDate'].includes(t.id)){
    markDirty()
    if(t.id==='period')$('#ownPreview').innerHTML=ownNotice().replace(config().period+'교시',esc(t.value)+'교시')
  }
 })
 document.addEventListener('change',e=>{
  const t=e.target
+ if(t.id==='sessionMode')$('#eventPrefs').hidden=t.value!=='event'
+ if(t.closest('#batchRows')&&batchDialog){
+  if(t.checked)batchDialog.selected.add(t.value);else batchDialog.selected.delete(t.value)
+  countChoices();return
+ }
  if(t.type==='file')return photoUpload(t)
  if(t.id==='date'&&t.value){
    for(let k of ['start','end']){let inp=$('#'+k);if(inp.value.slice(0,10)===adminDraft.date)inp.value=t.value+inp.value.slice(10)}
@@ -1329,7 +1716,7 @@ panel.addEventListener('cancel',e=>{if(busy)e.preventDefault()})
 panel.addEventListener('close',()=>{if(panel.contains(toastEl))document.body.appendChild(toastEl)})
 window.addEventListener('storage',e=>{if(DEMO&&e.key===demoKey&&!busy)call('sync',{}, {full:true})})
 async function poll(){
- if(!document.hidden&&!busy&&s&&(role!=='admin'||(!dirty&&['open','orders'].includes(admTab)&&!panel.open&&!document.activeElement?.matches('input,select,textarea'))))await call()
+ if(!document.hidden&&!busy&&!pendingWrites.length&&s&&(role!=='admin'||(!dirty&&['open','orders'].includes(admTab)&&!panel.open&&!document.activeElement?.matches('input,select,textarea'))))await call()
  setTimeout(poll,role==='order'?(view==='mine'?8500:18000):5500)
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&s&&!busy&&!dirty)call()})

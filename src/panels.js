@@ -7,11 +7,12 @@ const syncBtn=()=>btn('refresh',icon('RefreshCw')+'새로고침','secondary btns
 function student(){
  const names={make:'주문 확인',delivery:'배달',pick:'픽업',complete:'완료'}
  let arr=listAt(studentTab);if(studentTab==='complete')arr.reverse()
- return title('오늘 할 일',kDate(config().date)+' · '+config().period+'교시 · '+service(),(studentTab==='make'?adjustButton():'')+syncBtn())+
+ return title(festivalOn()?'행사 모드':'오늘 할 일',kDate(config().date)+' · '+config().period+'교시 · '+service(),'<div id="saveState">'+writeStatus()+'</div>'+(studentTab==='make'?adjustButton():'')+syncBtn())+
  `<div class="worktabs tabs">${Object.keys(stageGroups).map((k,i)=>btn('work:'+k,icon(['Coffee','Bike','ShoppingBag','CircleCheck'][i])+names[k]+' <b>'+listAt(k).length+'</b>','tab'+(studentTab===k?' on':''))).join('')}</div>`+
- (arr.length?`<div class="tickets ${studentTab==='make'?'workQueue':''}">${arr.map(ticket).join('')}</div>`:empty(({make:'확인할 주문이 없어요.',delivery:'배달할 음료가 없어요.',pick:'픽업을 기다리는 음료가 없어요.',complete:'아직 완료한 주문이 없어요.'})[studentTab],studentTab==='make'&&listAt('delivery').length?'배달 탭을 눌러 주세요.':studentTab==='make'&&listAt('pick').length?'픽업 탭을 눌러 주세요.':'','',studentTab==='make'?0:1))
+ batchTools(arr)+(arr.length?`<div class="tickets ${studentTab==='make'?'workQueue':''}">${arr.map(ticket).join('')}</div>`:empty(({make:'확인할 주문이 없어요.',delivery:'배달할 음료가 없어요.',pick:'픽업을 기다리는 음료가 없어요.',complete:'아직 완료한 주문이 없어요.'})[studentTab],studentTab==='make'&&listAt('delivery').length?'배달 탭을 눌러 주세요.':studentTab==='make'&&listAt('pick').length?'픽업 탭을 눌러 주세요.':'','',studentTab==='make'?0:1))
 }
 function ticket(o,index){
+ if(festivalOn()&&studentTab==='make')return quickTicket(o,index)
  const st=o.stage,dl=o.method==='delivery',dest=dl?o.place:'개별학습반 픽업'
  const labels={new:'주문 확인',making:'만들기 완료',ready:'배달 출발',out:'배달 완료',hold:'다시 배달 출발',pickup:'전달 완료'}
  const guide={new:'메뉴와 잔 수를 확인해요.',making:'주문한 음료를 모두 만들어요.',ready:'음료와 장소를 확인하고 출발해요.',out:'전달하고 교실로 돌아온 뒤 눌러요.',hold:'선생님이 계실 때 다시 배달해요.',pickup:'이름을 확인하고 음료를 건네요.'}
@@ -26,7 +27,7 @@ function ticket(o,index){
  ${timeBadge(o)}</div>
  ${itemList(o)}<div class="ticketActions stack">${pending(o)?`<p class="callout ${big?'green':''}">${guide[st]}</p>
  ${wait?btn('work:make',icon('Coffee')+'다음 음료 확인','primary mainact full')+btn('step:'+key,'이 주문만 먼저 출발','link'):btn('step:'+key,icon(({new:'ClipboardCheck',making:'CupSoda',ready:'Bike',out:'CircleCheck',hold:'Bike',pickup:'CircleCheck'})[st])+labels[st],'primary mainact full '+(big?'readyBtn':''))}
- ${st==='out'?btn('miss:'+key,'선생님이 자리에 안 계세요','secondary'):''}`:`<small>${stamp(o.times.done)}에 전달했어요.</small>`}</div></article>`
+ ${st==='out'?btn('miss:'+key,'선생님이 자리에 안 계세요','secondary'):''}`:`<small>${o.times.after?'교사가 사후 정리했어요.':stamp(o.times.done)+'에 전달했어요.'}</small>`}</div></article>`
 }
 function boardRows(arr,ordered=false){
  return `<div class="card"><div class="tableRow thead"><span>${ordered?'순서':'번호'}</span><span>선생님</span><span>메뉴와 요청사항</span><span>배달 장소 / 픽업</span><span>진행 상황</span></div>
@@ -34,7 +35,7 @@ function boardRows(arr,ordered=false){
 }
 function boardHeading(){
  const all=s.orders.filter(pending)
- return `<div class="boardHeading"><h1>오늘 만들어야 할 음료</h1>
+ return `<div class="boardHeading"><h1>${boardMenu?'메뉴별 제조 현황':'오늘 만들어야 할 음료'}</h1>
  <div class="boardMeta">${s.training?'<strong class="rehearsal">연습 모드</strong>':DEMO?'<strong class="rehearsal">체험판</strong>':''}<span>${config().date} · ${config().period}교시</span><b>남은 주문 ${all.length}건 · ${sumCups(all)}잔</b></div></div>`
 }
 function board(){
@@ -43,7 +44,7 @@ function board(){
  const stats=[['주문 대기',count('new')],['만드는 중',count('making')],['배달 준비',count('ready')],['배달 중',count('out')]]
  if(count('hold'))stats.push(['미전달',count('hold')])
  stats.push(['픽업 대기',count('pickup')],['전달 완료',done.length])
- return tiles(stats.map(([k,v])=>[k,v+'건']))+activeBoard(all)+
+ return (boardMenu?menuBoard():tiles(stats.map(([k,v])=>[k,v+'건']))+activeBoard(all))+
  btn('fold',`<span>${icon('CircleCheck')} 완료한 주문 ${done.length}건</span><span>${unfold?'접기':'펼치기'} ${icon(unfold?'ChevronUp':'ChevronDown')}</span>`,'secondary fold','aria-expanded="'+unfold+'"')+
  (unfold?(done.length?boardRows(done):empty('아직 완료한 주문이 없어요.')):'')
 }
@@ -64,6 +65,7 @@ function adminOpen(){
  const c=adminDraft
  return `<div class="admincols"><form id="settings" class="stack">
  <div class="card stack"><h3>수업 운영</h3><div class="fields">
+  ${eventSettings(c)}
  ${field('date','수업일',c.date,'date','required')+numberField('period','배달·픽업 교시',c.period,1,20)}
  ${selectField('mode','주문 접수 방식',c.mode,[['reserve','예약 주문'],['live','실시간 주문']])}
  ${selectField('service','수령 방법',c.service,[['both','배달 + 픽업'],['delivery','배달만'],['pickup','픽업만']])}
@@ -106,7 +108,7 @@ function adminPlaces(){return `<div class="card stack"><h2>배달받을 장소</
  <div class="fields">${adminDraft.places.map((p,i)=>`<div class="row gap"><input aria-label="장소 ${i+1}" maxlength="40" id="loc${i}" value="${esc(p)}">${ib('delPlace:'+i,'X','장소 삭제')}</div>`).join('')}</div>
  ${btn('newPlace',icon('Plus')+'장소 추가','secondary')+saveBar('장소 저장')}</div>`}
 function adminOrders(){
- return `<div class="stack"><div class="between"><h2>${config().date} 주문</h2><div class="actions">${adjustButton()}<span>${s.training?'연습':s.used.n+'잔'}</span></div></div>
+ return `<div class="stack"><div class="between"><h2>${config().date} 주문</h2><div class="actions">${adjustButton()}<span>${s.training?'연습':s.used.n+'잔'}</span></div></div>${staffTools()}
  ${s.orders.length?[...plan().make,...plan().delivery,...listAt('pick'),...s.orders.filter(o=>!pending(o))].map(o=>`<section class="card stack"><div class="between wrap"><h3>${no(o)}번 · ${esc(o.name)} · ${esc(o.place||'픽업')} ${timeBadge(o)}</h3>${pill(o)}</div>${itemList(o,false)}<div class="wrap"><span class="muted grow">${stamp(o.times.new)} 접수</span>
  ${o.stage!=='new'?btn('undo:'+o.id+':'+o.rev,icon('Undo2')+'한 단계 되돌리기','secondary btnsmall'):''}
  ${pending(o)?btn('cancel:'+o.id+':'+o.rev,'주문 취소','danger btnsmall'):''}</div></section>`).join(''):empty('받은 주문이 없어요.')}</div>`
@@ -138,7 +140,7 @@ function adminHistory(){
  <div class="admincols"><div class="card stack"><div class="between"><h3>메뉴별 수량</h3><small>제조 / 주문</small></div>
  ${Object.entries(h.breakdown).map(([k,v])=>`<div class="between"><span>${esc(k)}</span><b>${v.made} / ${v.total}잔</b></div>`).join('')||'<small>주문이 없습니다.</small>'}
  <div class="line"></div><b>다회용컵 ${h.shared}잔 · 개인컵 ${h.own}잔 · 일회용컵 ${h.single}잔</b><p>평균 제조 시간 ${secs(h.makeSecs)}<br>평균 배달 시간 ${secs(h.deliverSecs)}</p>
- <small>주문별로 제조 시작부터 완료까지, 배달은 마지막 출발부터 돌아와서 완료를 누른 시점까지 계산해요.</small></div>
+  <small>사후 완료 ${h.after||0}건 · 사후 정리와 시작 시각이 없는 제조 건은 평균 시간에서 제외해요.</small></div>
  <div class="card stack"><h3>교사 관찰 기록</h3>${field('people','참여 학생 (선택)',h.people,'text','maxlength="100" placeholder="인원 또는 별칭"')}
  <label class="field"><span>수업 메모</span><textarea id="memo" rows="5" maxlength="800" placeholder="예) 주문표를 보고 스스로 컵을 준비함.">${esc(h.memo)}</textarea></label>${btn('notes','기록 저장','primary')}</div></div></div>`
 }
@@ -164,6 +166,7 @@ function collectSettings(){
  let a=adminDraft, val=k=>$('#'+k).value, int=k=>$('#'+k).valueAsNumber, on=k=>$('#'+k).checked
  if(admTab==='open'){
   for(let k of ['gate','mode','service','start','end','date'])a[k]=val(k)
+  if($('#sessionMode')){a.festival=val('sessionMode')==='event';a.autoAccept=on('autoAccept')}
   for(let k of ['period','each','daily','queue'])a[k]=int(k)
   a.headline=val('headline');a.message=val('message');a.askTime=on('askTime');a.trip=int('trip')
   a.cup=on('cup');a.disposable=on('disposable');a.free=val('pricing')==='free'
